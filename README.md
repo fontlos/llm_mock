@@ -18,8 +18,8 @@ LLM Mock 是一个基于 Rust + Salvo + Turso 的 LLM 模拟测试工具.
   - `web.rs`: rust-embed 静态资源
   - `db/`: 数据库层
     - `migrations.rs`: 建表与迁移
-    - `models.rs`: 数据模型
-    - `repo.rs`: 规则 CRUD SQL
+    - `models.rs`: `Rule` / `RuleInput` / `RulePatch` 数据模型
+    - `rules.rs`: 规则 CRUD SQL
   - `protocol/`: 协议层
     - `ir.rs`: 统一中间表示 `ChatInput` / `ChatOutput`
     - `openai.rs`: OpenAI 请求解析与响应渲染 (含流式, `/v1/chat/completions`, `/v1/models`)

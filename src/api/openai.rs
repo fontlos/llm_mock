@@ -4,12 +4,14 @@ use salvo::http::{HeaderValue, StatusCode};
 use salvo::prelude::*;
 use serde_json::{Value, json};
 
-use crate::api::parse_body;
+
 use crate::engine;
 use crate::protocol::ir::Protocol;
 use crate::protocol::openai;
 use crate::protocol::openai::ChatRequest;
 use crate::state;
+
+use super::parse_body;
 
 #[handler]
 pub async fn chat_completions(req: &mut Request, res: &mut Response) {

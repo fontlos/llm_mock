@@ -3,10 +3,12 @@
 use salvo::prelude::*;
 use serde_json::json;
 
-use crate::api::{parse_body, with_db, write_error};
+
 use crate::db::models::{RuleInput, RulePatch};
 use crate::db::repo;
 use crate::error::AppError;
+
+use super::{parse_body, with_db, render_error};
 
 /// 从路径参数取规则 id.
 fn rule_id(req: &Request) -> crate::error::Result<i64> {
@@ -27,7 +29,7 @@ pub async fn list(res: &mut Response) {
 pub async fn get_one(req: &mut Request, res: &mut Response) {
     let id = match rule_id(req) {
         Ok(id) => id,
-        Err(err) => return write_error(res, &err),
+        Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
         let rule = repo::get(&app.db, id).await?;
@@ -40,7 +42,7 @@ pub async fn get_one(req: &mut Request, res: &mut Response) {
 pub async fn create(req: &mut Request, res: &mut Response) {
     let input = match parse_body::<RuleInput>(req).await {
         Ok(input) => input,
-        Err(err) => return write_error(res, &err),
+        Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
         let rule = repo::create(&app.db, &input).await?;
@@ -53,11 +55,11 @@ pub async fn create(req: &mut Request, res: &mut Response) {
 pub async fn update(req: &mut Request, res: &mut Response) {
     let id = match rule_id(req) {
         Ok(id) => id,
-        Err(err) => return write_error(res, &err),
+        Err(err) => return render_error(res, &err),
     };
     let input = match parse_body::<RuleInput>(req).await {
         Ok(input) => input,
-        Err(err) => return write_error(res, &err),
+        Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
         let rule = repo::update(&app.db, id, &input).await?;
@@ -70,11 +72,11 @@ pub async fn update(req: &mut Request, res: &mut Response) {
 pub async fn patch(req: &mut Request, res: &mut Response) {
     let id = match rule_id(req) {
         Ok(id) => id,
-        Err(err) => return write_error(res, &err),
+        Err(err) => return render_error(res, &err),
     };
     let patch = match parse_body::<RulePatch>(req).await {
         Ok(patch) => patch,
-        Err(err) => return write_error(res, &err),
+        Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
         let existing = repo::get(&app.db, id).await?;
@@ -89,7 +91,7 @@ pub async fn patch(req: &mut Request, res: &mut Response) {
 pub async fn remove(req: &mut Request, res: &mut Response) {
     let id = match rule_id(req) {
         Ok(id) => id,
-        Err(err) => return write_error(res, &err),
+        Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
         repo::delete(&app.db, id).await?;

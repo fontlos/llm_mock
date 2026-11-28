@@ -4,12 +4,13 @@ use salvo::http::{HeaderValue, StatusCode};
 use salvo::prelude::*;
 use serde_json::Value;
 
-use crate::api::parse_body;
 use crate::engine;
 use crate::protocol::anthropic;
 use crate::protocol::anthropic::MessagesRequest;
 use crate::protocol::ir::Protocol;
 use crate::state;
+
+use super::parse_body;
 
 #[handler]
 pub async fn messages(req: &mut Request, res: &mut Response) {

@@ -260,30 +260,22 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
     body
 }
 
-/// 错误类型字符串
-fn error_type(err: &AppError) -> &'static str {
-    match err {
+/// OpenAI 协议的错误响应
+pub fn render_error(res: &mut Response, err: &AppError) {
+    let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let error_type = match err {
         AppError::BadRequest(_) => "invalid_request_error",
         AppError::NotFound(_) => "not_found_error",
         AppError::Db(_) => "server_error",
-    }
-}
-
-/// OpenAI 形状的错误体
-pub(crate) fn error_body(err: &AppError) -> Value {
-    json!({
+    };
+    let error = json!({
         "error": {
             "message": err.message(),
-            "type": error_type(err),
+            "type": error_type,
             "param": null,
             "code": null,
         }
-    })
-}
-
-/// 按 OpenAI 协议写错误响应
-pub fn render_error(res: &mut Response, err: &AppError) {
-    let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    });
     res.status_code(status);
-    res.render(Json(error_body(err)));
+    res.render(Json(error));
 }

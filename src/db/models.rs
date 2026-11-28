@@ -93,11 +93,6 @@ fn default_stop_kind() -> String {
     "stop".to_string()
 }
 
-/// 补丁字段优先, 缺省回落到既有值
-fn pick<T: Clone>(patch: &Option<T>, base: &T) -> T {
-    patch.clone().unwrap_or_else(|| base.clone())
-}
-
 impl RuleInput {
     /// 校验字段取值, 失败返回 400
     pub fn validate(&self) -> Result<()> {
@@ -124,6 +119,11 @@ impl RuleInput {
     pub fn tool_calls_json(&self) -> String {
         serde_json::to_string(&self.tool_calls).unwrap_or_else(|_| "[]".to_string())
     }
+}
+
+/// 补丁字段优先
+fn pick<T: Clone>(patch: &Option<T>, base: &T) -> T {
+    patch.clone().unwrap_or_else(|| base.clone())
 }
 
 impl RulePatch {

@@ -2,7 +2,7 @@
 
 pub mod migrations;
 pub mod models;
-pub mod repo;
+pub mod rules;
 
 use tokio::sync::Mutex;
 use turso::{Builder, Connection, Database};

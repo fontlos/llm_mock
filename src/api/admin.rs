@@ -4,7 +4,7 @@ use salvo::prelude::*;
 use serde_json::json;
 
 use crate::db::models::{RuleInput, RulePatch};
-use crate::db::repo;
+use crate::db::rules;
 use crate::error::AppError;
 
 use super::{parse_body, render_error, with_db};
@@ -19,7 +19,7 @@ fn rule_id(req: &Request) -> crate::error::Result<i64> {
 #[handler]
 pub async fn list(res: &mut Response) {
     with_db(res, |app| async move {
-        let rules = repo::list(&app.db).await?;
+        let rules = rules::list(&app.db).await?;
         Ok(json!({ "rules": rules }))
     })
     .await;
@@ -33,7 +33,7 @@ pub async fn get_one(req: &mut Request, res: &mut Response) {
         Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
-        let rule = repo::get(&app.db, id).await?;
+        let rule = rules::get(&app.db, id).await?;
         Ok(serde_json::to_value(rule)?)
     })
     .await;
@@ -47,7 +47,7 @@ pub async fn create(req: &mut Request, res: &mut Response) {
         Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
-        let rule = repo::create(&app.db, &input).await?;
+        let rule = rules::create(&app.db, &input).await?;
         Ok(json!({ "rule": rule }))
     })
     .await;
@@ -65,7 +65,7 @@ pub async fn update(req: &mut Request, res: &mut Response) {
         Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
-        let rule = repo::update(&app.db, id, &input).await?;
+        let rule = rules::update(&app.db, id, &input).await?;
         Ok(json!({ "rule": rule }))
     })
     .await;
@@ -83,9 +83,9 @@ pub async fn patch(req: &mut Request, res: &mut Response) {
         Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
-        let existing = repo::get(&app.db, id).await?;
+        let existing = rules::get(&app.db, id).await?;
         let input = patch.merge(&existing);
-        let rule = repo::update(&app.db, id, &input).await?;
+        let rule = rules::update(&app.db, id, &input).await?;
         Ok(json!({ "rule": rule }))
     })
     .await;
@@ -99,7 +99,7 @@ pub async fn remove(req: &mut Request, res: &mut Response) {
         Err(err) => return render_error(res, &err),
     };
     with_db(res, move |app| async move {
-        repo::delete(&app.db, id).await?;
+        rules::delete(&app.db, id).await?;
         Ok(json!({ "deleted": id }))
     })
     .await;

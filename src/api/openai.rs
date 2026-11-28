@@ -4,7 +4,7 @@ use salvo::http::{HeaderValue, StatusCode};
 use salvo::prelude::*;
 use serde_json::{Value, json};
 
-use crate::db::repo;
+use crate::db::rules;
 use crate::engine;
 use crate::error::AppError;
 use crate::protocol::ir::Protocol;
@@ -65,7 +65,7 @@ pub async fn models(res: &mut Response) {
         Err(err) => return openai::render_error(res, &err),
     };
     let mut ids = vec!["llm-mock".to_string()];
-    if let Ok(rules) = repo::list(&app.db).await {
+    if let Ok(rules) = rules::list(&app.db).await {
         for rule in rules {
             let pattern = rule.model_pattern.trim().to_string();
             if !pattern.is_empty() && !pattern.contains('*') && !pattern.contains('?') {

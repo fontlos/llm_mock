@@ -1,14 +1,14 @@
 //! 请求 -> 规则 -> 统一响应 的编排.
 
 use crate::db::models::Rule;
-use crate::db::{Db, repo};
+use crate::db::{Db, rules};
 use crate::engine::matching::glob_match;
 use crate::error::Result;
 use crate::protocol::ir::{ChatInput, ChatOutput, Protocol, StopKind, ToolCall};
 
 /// 选出第一条满足条件的启用规则, 无命中返回 None.
 pub async fn pick_rule(db: &Db, protocol: Protocol, input: &ChatInput) -> Result<Option<Rule>> {
-    let rules = repo::list_enabled(db).await?;
+    let rules = rules::list_enabled(db).await?;
     Ok(rules.into_iter().find(|rule| {
         protocol_matches(&rule.protocol, protocol)
             && glob_match(&rule.model_pattern, &input.model)

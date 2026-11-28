@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::error::AppError;
+use crate::protocol::chunk::split_text;
 use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
 
 /// POST /v1/messages 的请求体
@@ -178,11 +179,12 @@ pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
 }
 
 /// 流式响应
-/// TODO: 阶段一只发单块内容, 分片留到阶段二
-pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
-    let mut body = String::new();
+///
+/// 文本按 `chunk_size` 个字符切分成多个 text delta, 每个工具调用各占一个 content block.
+pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) -> Vec<String> {
+    let mut events = Vec::new();
 
-    body.push_str(&sse_event(
+    events.push(sse_event(
         "message_start",
         &json!({
             "type": "message_start",
@@ -201,7 +203,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
 
     let mut block_index = 0;
     if !output.text.is_empty() {
-        body.push_str(&sse_event(
+        events.push(sse_event(
             "content_block_start",
             &json!({
                 "type": "content_block_start",
@@ -209,15 +211,17 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
                 "content_block": {"type": "text", "text": ""},
             }),
         ));
-        body.push_str(&sse_event(
-            "content_block_delta",
-            &json!({
-                "type": "content_block_delta",
-                "index": block_index,
-                "delta": {"type": "text_delta", "text": output.text},
-            }),
-        ));
-        body.push_str(&sse_event(
+        for piece in split_text(&output.text, chunk_size) {
+            events.push(sse_event(
+                "content_block_delta",
+                &json!({
+                    "type": "content_block_delta",
+                    "index": block_index,
+                    "delta": {"type": "text_delta", "text": piece},
+                }),
+            ));
+        }
+        events.push(sse_event(
             "content_block_stop",
             &json!({"type": "content_block_stop", "index": block_index}),
         ));
@@ -225,7 +229,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
     }
 
     for call in &output.tool_calls {
-        body.push_str(&sse_event(
+        events.push(sse_event(
             "content_block_start",
             &json!({
                 "type": "content_block_start",
@@ -238,7 +242,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
                 },
             }),
         ));
-        body.push_str(&sse_event(
+        events.push(sse_event(
             "content_block_delta",
             &json!({
                 "type": "content_block_delta",
@@ -246,14 +250,14 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
                 "delta": {"type": "input_json_delta", "partial_json": call.arguments.to_string()},
             }),
         ));
-        body.push_str(&sse_event(
+        events.push(sse_event(
             "content_block_stop",
             &json!({"type": "content_block_stop", "index": block_index}),
         ));
         block_index += 1;
     }
 
-    body.push_str(&sse_event(
+    events.push(sse_event(
         "message_delta",
         &json!({
             "type": "message_delta",
@@ -261,8 +265,8 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
             "usage": {"output_tokens": output.completion_tokens},
         }),
     ));
-    body.push_str(&sse_event("message_stop", &json!({"type": "message_stop"})));
-    body
+    events.push(sse_event("message_stop", &json!({"type": "message_stop"})));
+    events
 }
 
 /// Anthropic 协议的错误响应

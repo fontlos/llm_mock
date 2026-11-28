@@ -1,4 +1,4 @@
-//! 请求 -> 规则 -> 统一响应 的编排.
+//! 为请求匹配规则构造响应
 
 use crate::db::models::Rule;
 use crate::db::{Db, rules};
@@ -31,7 +31,7 @@ fn user_matches(needle: &str, input: &ChatInput) -> bool {
         .any(|message| message.text.contains(needle))
 }
 
-/// 把规则转成统一输出; 无命中时给一条可识别的默认回复.
+/// 把规则转成统一输出. 无命中时给一条可识别的默认回复.
 pub fn rule_to_output(rule: Option<&Rule>, input: &ChatInput) -> ChatOutput {
     let prompt_tokens = prompt_len(input);
 

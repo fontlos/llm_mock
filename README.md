@@ -26,7 +26,7 @@ LLM Mock 是一个基于 Rust + Salvo + Turso 的 LLM 模拟测试工具.
     - `anthropic.rs`: Anthropic 请求解析与响应渲染 (含流式, `/v1/messages`)
   - `engine/`: 引擎层
     - `matching.rs`: 简单 glob 匹配
-    - `engine.rs`: 请求 -> 规则 -> 响应
+    - `pipeline.rs`: 请求 -> 规则 -> 响应
   - `api/`: HTTP 路由
     - `admin.rs`: `/api/*` 管理接口
     - `openai.rs`, `anthropic.rs`: 两个协议的兼容接口

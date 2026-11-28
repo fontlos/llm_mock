@@ -6,8 +6,8 @@ LLM Mock 是一个基于 Rust + Salvo + Turso 的 LLM 模拟测试工具.
 
 - 需要支持 OpenAI 和 Anthropic 格式的 API 请求与响应, 包括工具调用. 支持流式输出
 - 通过直接内嵌静态 HTML, CSS, JS 供一个 dashboard 用于配置, 通过 Turso 嵌入式数据库存储数据
-- 定位: 为 LLM 客户端 (如 https://github.com/Micraow/CoMem) 提供可控, 可复现的测试后端
-- 默认监听 `0.0.0.0:8698`, 默认数据库 `data/llm_mock.db` (可用 `--db` 覆盖)
+- 定位: 为 LLM 记忆层 https://github.com/Micraow/CoMem 提供可控, 可复现的测试后端
+- 默认监听 `0.0.0.0:8000`, 默认数据库 `data/llm_mock.db` (可用 `--db` 覆盖)
 
 ## Project Status
 
@@ -97,7 +97,7 @@ LLM Mock 是一个基于 Rust + Salvo + Turso 的 LLM 模拟测试工具.
 - Format: `cargo fmt`
 - Test: `cargo test`
 - Run: `cargo run -- -a 127.0.0.1`
-- 冒烟: `curl -s http://127.0.0.1:8698/api/health`
+- 冒烟: `curl -s http://127.0.0.1:8000/api/health`
 
 ## Docs
 

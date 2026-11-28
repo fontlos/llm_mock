@@ -1,5 +1,3 @@
-//! LLM Mock 服务入口.
-
 mod api;
 mod cli;
 mod db;
@@ -21,14 +19,15 @@ async fn main() {
     let database = match db::Db::open(&args.db).await {
         Ok(database) => database,
         Err(err) => {
-            tracing::error!("数据库初始化失败: {err}");
+            tracing::error!("Database initialization failed: {err}");
             std::process::exit(1);
         }
     };
+
     state::init(state::AppState::new(database));
 
     let addr = format!("{}:{}", args.address, args.port);
     let acceptor = TcpListener::new(addr.clone()).bind().await;
-    tracing::info!("LLM Mock 已启动: http://{addr}");
+    tracing::info!("LLM Mock API and Dashboard: http://{addr}");
     Server::new(acceptor).serve(api::router()).await;
 }

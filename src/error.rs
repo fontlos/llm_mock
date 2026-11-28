@@ -1,8 +1,8 @@
-//! 统一错误类型.
+//! 错误处理
 
 use std::fmt;
 
-/// 应用错误, 直接映射到 HTTP 状态码与协议错误体.
+/// 应用错误
 #[derive(Debug)]
 pub enum AppError {
     /// 请求参数不合法, 400
@@ -24,7 +24,11 @@ impl AppError {
         Self::NotFound(message.into())
     }
 
-    /// 对应的 HTTP 状态码.
+    pub fn db(message: impl Into<String>) -> Self {
+        Self::Db(message.into())
+    }
+
+    /// 对应的 HTTP 状态码
     pub fn status(&self) -> u16 {
         match self {
             Self::BadRequest(_) => 400,
@@ -33,7 +37,7 @@ impl AppError {
         }
     }
 
-    /// 协议无关的错误类型字符串.
+    /// 协议无关的错误类型字符串
     pub fn kind(&self) -> &'static str {
         match self {
             Self::BadRequest(_) => "invalid_request_error",
@@ -59,12 +63,12 @@ impl std::error::Error for AppError {}
 
 impl From<turso::Error> for AppError {
     fn from(err: turso::Error) -> Self {
-        Self::Db(format!("数据库错误: {err}"))
+        Self::Db(format!("Database error: {err}"))
     }
 }
 
 impl From<serde_json::Error> for AppError {
     fn from(err: serde_json::Error) -> Self {
-        Self::BadRequest(format!("JSON 解析失败: {err}"))
+        Self::BadRequest(format!("JSON parsing error: {err}"))
     }
 }

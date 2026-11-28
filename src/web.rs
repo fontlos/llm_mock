@@ -32,16 +32,16 @@ fn serve(name: &str, res: &mut Response) -> bool {
     true
 }
 
-/// 首页.
+/// Dashboard 首页
 #[handler]
 pub async fn index(res: &mut Response) {
     if !serve("index.html", res) {
         res.status_code(StatusCode::NOT_FOUND);
-        res.render(Text::Plain("dashboard 资源缺失"));
+        res.render(Text::Plain("Dashboard 资源缺失"));
     }
 }
 
-/// 静态资源与前端路由兜底: 文件不存在时回落到 index.html.
+/// 静态资源, 文件不存在时回落到 index.html
 #[handler]
 pub async fn assets(req: &mut Request, res: &mut Response) {
     let path = req.param::<String>("rest").unwrap_or_default();
@@ -49,7 +49,7 @@ pub async fn assets(req: &mut Request, res: &mut Response) {
     // 禁止路径穿越
     if path.contains("..") {
         res.status_code(StatusCode::NOT_FOUND);
-        res.render(Text::Plain("not found"));
+        res.render(Text::Plain("Not found"));
         return;
     }
 
@@ -59,6 +59,6 @@ pub async fn assets(req: &mut Request, res: &mut Response) {
 
     if !serve("index.html", res) {
         res.status_code(StatusCode::NOT_FOUND);
-        res.render(Text::Plain("dashboard 资源缺失"));
+        res.render(Text::Plain("Dashboard 资源缺失"));
     }
 }

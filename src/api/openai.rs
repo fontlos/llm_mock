@@ -65,8 +65,8 @@ pub async fn models(res: &mut Response) {
         Err(err) => return openai::render_error(res, &err),
     };
     let mut ids = vec!["llm-mock".to_string()];
-    if let Ok(rules) = rules::list(&app.db).await {
-        for rule in rules {
+    if let Ok(rule_list) = rules::list(&app.db).await {
+        for rule in rule_list {
             let pattern = rule.model_pattern.trim().to_string();
             if !pattern.is_empty() && !pattern.contains('*') && !pattern.contains('?') {
                 ids.push(pattern);

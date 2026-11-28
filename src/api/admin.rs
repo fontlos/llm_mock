@@ -19,8 +19,8 @@ fn rule_id(req: &Request) -> crate::error::Result<i64> {
 #[handler]
 pub async fn list(res: &mut Response) {
     with_db(res, |app| async move {
-        let rules = rules::list(&app.db).await?;
-        Ok(json!({ "rules": rules }))
+        let all_rules = rules::list(&app.db).await?;
+        Ok(json!({ "rules": all_rules }))
     })
     .await;
 }

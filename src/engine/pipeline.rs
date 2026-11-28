@@ -8,8 +8,8 @@ use crate::protocol::ir::{ChatInput, ChatOutput, Protocol, StopKind, ToolCall};
 
 /// 选出第一条满足条件的启用规则, 无命中返回 None.
 pub async fn pick_rule(db: &Db, protocol: Protocol, input: &ChatInput) -> Result<Option<Rule>> {
-    let rules = rules::list_enabled(db).await?;
-    Ok(rules.into_iter().find(|rule| {
+    let enabled_rules = rules::list_enabled(db).await?;
+    Ok(enabled_rules.into_iter().find(|rule| {
         protocol_matches(&rule.protocol, protocol)
             && glob_match(&rule.model_pattern, &input.model)
             && user_matches(&rule.user_contains, input)

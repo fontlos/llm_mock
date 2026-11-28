@@ -42,15 +42,15 @@ pub async fn messages(req: &mut Request, res: &mut Response) {
     // 执行规则
     let output = engine::rule_to_output(rule.as_ref(), &input);
     if input.stream {
-        let body = anthropic::render_stream(&input, &output);
-        // 先设置 content-type, render 只在未设置时才写默认值
+        let events = anthropic::render_stream(&input, &output, app.stream_chunk_size);
+        // 先设置 content-type, 流式体由通道逐块写出
         res.headers_mut().insert(
             "content-type",
             HeaderValue::from_static("text/event-stream"),
         );
         res.headers_mut()
             .insert("cache-control", HeaderValue::from_static("no-cache"));
-        res.render(Text::Plain(body));
+        super::stream_body(res, events, app.stream_interval);
     } else {
         res.status_code(StatusCode::OK);
         res.render(Json(anthropic::render(&input, &output)));

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, Result};
 
 /// 一条固定响应规则
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Rule {
     /// 数据库自增 id
     pub id: i64,
@@ -93,6 +93,11 @@ fn default_stop_kind() -> String {
     "stop".to_string()
 }
 
+/// 补丁字段优先, 缺省回落到既有值
+fn pick<T: Clone>(patch: &Option<T>, base: &T) -> T {
+    patch.clone().unwrap_or_else(|| base.clone())
+}
+
 impl RuleInput {
     /// 校验字段取值, 失败返回 400
     pub fn validate(&self) -> Result<()> {
@@ -125,33 +130,15 @@ impl RulePatch {
     /// 把补丁合并到既有规则上, 得到可全量写入的入参
     pub fn merge(&self, rule: &Rule) -> RuleInput {
         RuleInput {
-            name: self.name.clone().unwrap_or_else(|| rule.name.clone()),
+            name: pick(&self.name, &rule.name),
             enabled: self.enabled.unwrap_or(rule.enabled),
             priority: self.priority.unwrap_or(rule.priority),
-            protocol: self
-                .protocol
-                .clone()
-                .unwrap_or_else(|| rule.protocol.clone()),
-            model_pattern: self
-                .model_pattern
-                .clone()
-                .unwrap_or_else(|| rule.model_pattern.clone()),
-            user_contains: self
-                .user_contains
-                .clone()
-                .unwrap_or_else(|| rule.user_contains.clone()),
-            response_text: self
-                .response_text
-                .clone()
-                .unwrap_or_else(|| rule.response_text.clone()),
-            tool_calls: self
-                .tool_calls
-                .clone()
-                .unwrap_or_else(|| rule.tool_calls.clone()),
-            stop_kind: self
-                .stop_kind
-                .clone()
-                .unwrap_or_else(|| rule.stop_kind.clone()),
+            protocol: pick(&self.protocol, &rule.protocol),
+            model_pattern: pick(&self.model_pattern, &rule.model_pattern),
+            user_contains: pick(&self.user_contains, &rule.user_contains),
+            response_text: pick(&self.response_text, &rule.response_text),
+            tool_calls: pick(&self.tool_calls, &rule.tool_calls),
+            stop_kind: pick(&self.stop_kind, &rule.stop_kind),
         }
     }
 }

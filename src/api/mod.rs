@@ -1,23 +1,23 @@
-//! HTTP 路由与共用工具.
+//! 后端 API
 
 pub mod admin;
 pub mod anthropic;
 pub mod health;
 pub mod openai;
 
-use std::future::Future;
-
 use salvo::http::StatusCode;
 use salvo::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::json;
+
+use std::future::Future;
 
 use crate::error::{AppError, Result};
 use crate::protocol::ir::Protocol;
 use crate::state::{self, AppState};
 use crate::web;
 
-/// 全部路由.
+/// 路由
 pub fn router() -> Router {
     Router::new()
         .push(Router::with_path("api/health").get(health::health))

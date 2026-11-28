@@ -1,4 +1,4 @@
-//! /api/* 管理接口.
+//! /api/* 管理接口
 
 use salvo::prelude::*;
 use serde_json::json;

@@ -1,4 +1,4 @@
-//! 健康检查.
+//! 健康检查
 
 use salvo::prelude::*;
 use serde_json::json;

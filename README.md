@@ -48,3 +48,30 @@ LLM Mock 是一个基于 Rust + Salvo + Turso 的 LLM 模拟测试工具.
 | GET | `/v1/models` | OpenAI 兼容模型列表 |
 | POST | `/v1/messages` | Anthropic 兼容 (含 `stream`) |
 | GET | `/` | Dashboard |
+
+## Mock Rule
+
+| 字段 | 作用 |
+| --- | --- |
+| `name` | 备注名, 不参与匹配 |
+| `enabled` | 开关 |
+| `priority` | 排序权重, 越大越先被检查; 同权重按 `id` 升序 |
+| `protocol` | `any` / `openai` / `anthropic` |
+| `model_pattern` | glob (只支持 `*` 与 `?`, 大小写不敏感), 匹配请求里的 `model` |
+| `user_contains` | 非空时, 任意一条消息的文本要包含该子串 |
+| `response_text` | 返回的正文 |
+| `tool_calls` | JSON 数组, 如 `[{"name":"memory_search","arguments":{"query":"x"}}]` |
+| `stop_kind` | 中立值 `stop` / `tool_calls` / `length`, 渲染时再翻译成各协议字段 |
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/rules -H 'content-type: application/json' -d '{
+  "name": "回忆场景",
+  "priority": 10,
+  "protocol": "any",
+  "model_pattern": "claude-*",
+  "user_contains": "我的猫",
+  "response_text": "你有一只叫橘子的猫.",
+  "tool_calls": [{"name": "memory_search", "arguments": {"query": "猫"}}],
+  "stop_kind": "tool_calls"
+}'
+```

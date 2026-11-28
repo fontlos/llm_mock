@@ -3,4 +3,3 @@
 pub mod anthropic;
 pub mod ir;
 pub mod openai;
-pub mod render;

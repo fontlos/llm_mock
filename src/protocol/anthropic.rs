@@ -1,9 +1,9 @@
-//! Anthropic 兼容协议: 请求解析.
+//! Anthropic 兼容协议: 请求解析与响应渲染.
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::protocol::ir::{ChatInput, Message, ToolCall};
+use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
 
 /// POST /v1/messages 的请求体, 只取需要的字段.
 #[derive(Debug, Clone, Deserialize)]
@@ -126,4 +126,137 @@ fn collect_blocks(content: &Value) -> String {
             .join(""),
         _ => String::new(),
     }
+}
+
+/// Anthropic 的 stop_reason.
+fn stop_reason(kind: StopKind) -> &'static str {
+    match kind {
+        StopKind::Stop => "end_turn",
+        StopKind::ToolCalls => "tool_use",
+        StopKind::Length => "max_tokens",
+    }
+}
+
+fn sse_named(event: &str, data: &Value) -> String {
+    format!("event: {event}\ndata: {data}\n\n")
+}
+
+/// 非流式响应.
+pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
+    let mut content = Vec::new();
+    if !output.text.is_empty() {
+        content.push(json!({"type": "text", "text": output.text}));
+    }
+    for call in &output.tool_calls {
+        content.push(json!({
+            "type": "tool_use",
+            "id": call.id,
+            "name": call.name,
+            "input": call.arguments,
+        }));
+    }
+    if content.is_empty() {
+        content.push(json!({"type": "text", "text": ""}));
+    }
+
+    json!({
+        "id": "msg_mock_1",
+        "type": "message",
+        "role": "assistant",
+        "model": input.model,
+        "content": content,
+        "stop_reason": stop_reason(output.stop_kind),
+        "stop_sequence": Value::Null,
+        "usage": {
+            "input_tokens": output.prompt_tokens,
+            "output_tokens": output.completion_tokens,
+        },
+    })
+}
+
+/// 流式响应. 阶段一只发单块内容, 分片留到阶段二.
+pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
+    let mut body = String::new();
+
+    body.push_str(&sse_named(
+        "message_start",
+        &json!({
+            "type": "message_start",
+            "message": {
+                "id": "msg_mock_1",
+                "type": "message",
+                "role": "assistant",
+                "model": input.model,
+                "content": [],
+                "stop_reason": Value::Null,
+                "stop_sequence": Value::Null,
+                "usage": {"input_tokens": output.prompt_tokens, "output_tokens": 0},
+            },
+        }),
+    ));
+
+    let mut block_index = 0;
+    if !output.text.is_empty() {
+        body.push_str(&sse_named(
+            "content_block_start",
+            &json!({
+                "type": "content_block_start",
+                "index": block_index,
+                "content_block": {"type": "text", "text": ""},
+            }),
+        ));
+        body.push_str(&sse_named(
+            "content_block_delta",
+            &json!({
+                "type": "content_block_delta",
+                "index": block_index,
+                "delta": {"type": "text_delta", "text": output.text},
+            }),
+        ));
+        body.push_str(&sse_named(
+            "content_block_stop",
+            &json!({"type": "content_block_stop", "index": block_index}),
+        ));
+        block_index += 1;
+    }
+
+    for call in &output.tool_calls {
+        body.push_str(&sse_named(
+            "content_block_start",
+            &json!({
+                "type": "content_block_start",
+                "index": block_index,
+                "content_block": {
+                    "type": "tool_use",
+                    "id": call.id,
+                    "name": call.name,
+                    "input": {},
+                },
+            }),
+        ));
+        body.push_str(&sse_named(
+            "content_block_delta",
+            &json!({
+                "type": "content_block_delta",
+                "index": block_index,
+                "delta": {"type": "input_json_delta", "partial_json": call.arguments.to_string()},
+            }),
+        ));
+        body.push_str(&sse_named(
+            "content_block_stop",
+            &json!({"type": "content_block_stop", "index": block_index}),
+        ));
+        block_index += 1;
+    }
+
+    body.push_str(&sse_named(
+        "message_delta",
+        &json!({
+            "type": "message_delta",
+            "delta": {"stop_reason": stop_reason(output.stop_kind), "stop_sequence": Value::Null},
+            "usage": {"output_tokens": output.completion_tokens},
+        }),
+    ));
+    body.push_str(&sse_named("message_stop", &json!({"type": "message_stop"})));
+    body
 }

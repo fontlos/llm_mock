@@ -1,9 +1,10 @@
-//! OpenAI 兼容协议: 请求解析.
+//! OpenAI 兼容协议: 请求解析与响应渲染.
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::protocol::ir::{ChatInput, Message, ToolCall};
+use crate::db::now_secs;
+use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
 
 /// POST /v1/chat/completions 的请求体, 只取需要的字段.
 #[derive(Debug, Clone, Deserialize)]
@@ -120,4 +121,138 @@ pub fn content_text(content: &Option<Value>) -> String {
             .join(""),
         _ => String::new(),
     }
+}
+
+/// OpenAI 的 finish_reason.
+fn finish_reason(kind: StopKind) -> &'static str {
+    match kind {
+        StopKind::Stop => "stop",
+        StopKind::ToolCalls => "tool_calls",
+        StopKind::Length => "length",
+    }
+}
+
+fn message_id(prompt_tokens: usize, completion_tokens: usize) -> String {
+    format!("chatcmpl-mock-{}", prompt_tokens + completion_tokens)
+}
+
+fn tool_calls_value(output: &ChatOutput) -> Value {
+    if output.tool_calls.is_empty() {
+        return Value::Null;
+    }
+    Value::Array(
+        output
+            .tool_calls
+            .iter()
+            .map(|call| {
+                json!({
+                    "id": call.id,
+                    "type": "function",
+                    "function": {
+                        "name": call.name,
+                        "arguments": call.arguments.to_string(),
+                    },
+                })
+            })
+            .collect(),
+    )
+}
+
+fn sse_event(data: &Value) -> String {
+    format!("data: {data}\n\n")
+}
+
+/// 非流式响应.
+pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
+    let content = if output.text.is_empty() {
+        Value::Null
+    } else {
+        Value::String(output.text.clone())
+    };
+
+    json!({
+        "id": message_id(output.prompt_tokens, output.completion_tokens),
+        "object": "chat.completion",
+        "created": now_secs(),
+        "model": input.model,
+        "choices": [{
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": content,
+                "tool_calls": tool_calls_value(output),
+            },
+            "finish_reason": finish_reason(output.stop_kind),
+        }],
+        "usage": {
+            "prompt_tokens": output.prompt_tokens,
+            "completion_tokens": output.completion_tokens,
+            "total_tokens": output.prompt_tokens + output.completion_tokens,
+        },
+    })
+}
+
+/// 流式响应. 阶段一只发单块内容, 分片留到阶段二.
+pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
+    let id = message_id(output.prompt_tokens, output.completion_tokens);
+    let created = now_secs();
+    let mut body = String::new();
+
+    let head = json!({
+        "id": id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": input.model,
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}],
+    });
+    body.push_str(&sse_event(&head));
+
+    if !output.text.is_empty() {
+        let chunk = json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": input.model,
+            "choices": [{"index": 0, "delta": {"content": output.text}, "finish_reason": null}],
+        });
+        body.push_str(&sse_event(&chunk));
+    }
+
+    for (index, call) in output.tool_calls.iter().enumerate() {
+        let chunk = json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": input.model,
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "tool_calls": [{
+                        "index": index,
+                        "id": call.id,
+                        "type": "function",
+                        "function": {"name": call.name, "arguments": call.arguments.to_string()},
+                    }]
+                },
+                "finish_reason": null,
+            }],
+        });
+        body.push_str(&sse_event(&chunk));
+    }
+
+    let tail = json!({
+        "id": id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": input.model,
+        "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason(output.stop_kind)}],
+        "usage": {
+            "prompt_tokens": output.prompt_tokens,
+            "completion_tokens": output.completion_tokens,
+            "total_tokens": output.prompt_tokens + output.completion_tokens,
+        },
+    });
+    body.push_str(&sse_event(&tail));
+    body.push_str("data: [DONE]\n\n");
+    body
 }

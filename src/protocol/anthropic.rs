@@ -242,14 +242,16 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
                 },
             }),
         ));
-        events.push(sse_event(
-            "content_block_delta",
-            &json!({
-                "type": "content_block_delta",
-                "index": block_index,
-                "delta": {"type": "input_json_delta", "partial_json": call.arguments.to_string()},
-            }),
-        ));
+        for piece in split_text(&call.arguments.to_string(), chunk_size) {
+            events.push(sse_event(
+                "content_block_delta",
+                &json!({
+                    "type": "content_block_delta",
+                    "index": block_index,
+                    "delta": {"type": "input_json_delta", "partial_json": piece},
+                }),
+            ));
+        }
         events.push(sse_event(
             "content_block_stop",
             &json!({"type": "content_block_stop", "index": block_index}),
@@ -283,4 +285,66 @@ pub fn render_error(res: &mut Response, err: &AppError) {
     });
     res.status_code(status);
     res.render(Json(error));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::ir::{StopKind, ToolCall};
+
+    fn event_data(event: &str) -> Value {
+        let data = event
+            .lines()
+            .find_map(|line| line.strip_prefix("data: "))
+            .unwrap();
+        serde_json::from_str(data).unwrap()
+    }
+
+    #[test]
+    fn tool_use_input_streams_incrementally() {
+        let call = ToolCall {
+            id: "call_mock_0".to_string(),
+            name: "search".to_string(),
+            arguments: json!({"query": "rust mock", "top_k": 3}),
+        };
+        let arguments = call.arguments.to_string();
+        let output = ChatOutput {
+            text: String::new(),
+            tool_calls: vec![call],
+            stop_kind: StopKind::ToolCalls,
+            prompt_tokens: 3,
+            completion_tokens: 5,
+        };
+        let input = ChatInput {
+            model: "claude-test".to_string(),
+            ..Default::default()
+        };
+
+        let events = render_stream(&input, &output, 3);
+        let mut joined = String::new();
+        let mut starts = 0;
+        let mut deltas = 0;
+        for event in &events {
+            let value = event_data(event);
+            match value["type"].as_str().unwrap_or_default() {
+                "content_block_start" => {
+                    assert_eq!(value["content_block"]["type"], "tool_use");
+                    assert_eq!(value["content_block"]["id"], "call_mock_0");
+                    assert_eq!(value["content_block"]["name"], "search");
+                    starts += 1;
+                }
+                "content_block_delta" => {
+                    let piece = value["delta"]["partial_json"].as_str().unwrap();
+                    assert!(piece.chars().count() <= 3);
+                    joined.push_str(piece);
+                    deltas += 1;
+                }
+                _ => {}
+            }
+        }
+
+        assert_eq!(starts, 1);
+        assert!(deltas > 1);
+        assert_eq!(joined, arguments);
+    }
 }

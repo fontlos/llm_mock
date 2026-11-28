@@ -1,4 +1,4 @@
-//! 规则表的 CRUD.
+//! 规则表的 CRUD
 
 use turso::{Connection, Row};
 
@@ -6,9 +6,9 @@ use crate::db::models::{Rule, RuleInput, ToolCallSpec};
 use crate::db::{Db, now_secs};
 use crate::error::{AppError, Result};
 
-/// 查询列顺序, 必须与 row_to_rule 一致.
+/// 查询列顺序, 必须与 row_to_rule 一致
 const COLUMNS: &str = "id, name, enabled, priority, protocol, model_pattern, user_contains, \
-     response_text, tool_calls, stop_kind, created_at, updated_at";
+response_text, tool_calls, stop_kind, created_at, updated_at";
 
 fn row_to_rule(row: &Row) -> Result<Rule> {
     let tool_calls_raw = row.get::<String>(8)?;
@@ -34,7 +34,7 @@ fn row_to_rule(row: &Row) -> Result<Rule> {
     })
 }
 
-/// 全部规则, 按 priority 降序.
+/// 全部规则, 按 priority 降序
 pub async fn list(db: &Db) -> Result<Vec<Rule>> {
     let conn = db.conn().await;
     let sql = format!("SELECT {COLUMNS} FROM rules ORDER BY priority DESC, id ASC");
@@ -47,7 +47,7 @@ pub async fn list(db: &Db) -> Result<Vec<Rule>> {
     Ok(rules)
 }
 
-/// 仅启用的规则, 匹配时使用.
+/// 仅启用的规则, 匹配时使用
 pub async fn list_enabled(db: &Db) -> Result<Vec<Rule>> {
     let conn = db.conn().await;
     let sql =
@@ -61,7 +61,7 @@ pub async fn list_enabled(db: &Db) -> Result<Vec<Rule>> {
     Ok(rules)
 }
 
-/// 按 id 取单条, 不存在返回 404.
+/// 按 id 取单条, 不存在返回 404
 pub async fn get(db: &Db, id: i64) -> Result<Rule> {
     let conn = db.conn().await;
     let sql = format!("SELECT {COLUMNS} FROM rules WHERE id = ?");
@@ -83,7 +83,7 @@ async fn last_insert_id(conn: &Connection) -> Result<i64> {
     }
 }
 
-/// 新建规则.
+/// 新建规则
 pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
     input.validate()?;
     let now = now_secs();
@@ -91,8 +91,8 @@ pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
 
     conn.execute(
         "INSERT INTO rules (name, enabled, priority, protocol, model_pattern, user_contains, \
-         response_text, tool_calls, stop_kind, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        response_text, tool_calls, stop_kind, created_at, updated_at) \
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         turso::params![
             input.name.trim(),
             i64::from(input.enabled),
@@ -118,7 +118,7 @@ pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
     }
 }
 
-/// 全量更新规则.
+/// 全量更新规则
 pub async fn update(db: &Db, id: i64, input: &RuleInput) -> Result<Rule> {
     input.validate()?;
     let now = now_secs();
@@ -127,8 +127,8 @@ pub async fn update(db: &Db, id: i64, input: &RuleInput) -> Result<Rule> {
     let changed = conn
         .execute(
             "UPDATE rules SET name = ?, enabled = ?, priority = ?, protocol = ?, \
-             model_pattern = ?, user_contains = ?, response_text = ?, tool_calls = ?, \
-             stop_kind = ?, updated_at = ? WHERE id = ?",
+            model_pattern = ?, user_contains = ?, response_text = ?, tool_calls = ?, \
+            stop_kind = ?, updated_at = ? WHERE id = ?",
             turso::params![
                 input.name.trim(),
                 i64::from(input.enabled),
@@ -152,7 +152,7 @@ pub async fn update(db: &Db, id: i64, input: &RuleInput) -> Result<Rule> {
     get(db, id).await
 }
 
-/// 删除规则.
+/// 删除规则
 pub async fn delete(db: &Db, id: i64) -> Result<()> {
     let conn = db.conn().await;
     let changed = conn

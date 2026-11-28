@@ -1,10 +1,10 @@
-//! 数据模型.
+//! 数据模型
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, Result};
 
-/// 一条固定响应规则.
+/// 一条固定响应规则
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Rule {
     pub id: i64,
@@ -25,7 +25,7 @@ pub struct Rule {
     pub updated_at: i64,
 }
 
-/// 要模拟的工具调用.
+/// 模拟的工具调用
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCallSpec {
     pub name: String,
@@ -34,7 +34,7 @@ pub struct ToolCallSpec {
     pub arguments: serde_json::Value,
 }
 
-/// 新建或全量更新规则的入参.
+/// 新建或全量更新规则的入参
 #[derive(Debug, Clone, Deserialize)]
 pub struct RuleInput {
     pub name: String,
@@ -56,7 +56,7 @@ pub struct RuleInput {
     pub stop_kind: String,
 }
 
-/// 部分更新入参, 只覆盖出现的字段.
+/// 部分更新入参, 只覆盖出现的字段
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RulePatch {
     pub name: Option<String>,
@@ -87,7 +87,7 @@ fn default_stop_kind() -> String {
 }
 
 impl RuleInput {
-    /// 校验字段取值, 失败返回 400.
+    /// 校验字段取值, 失败返回 400
     pub fn validate(&self) -> Result<()> {
         if self.name.trim().is_empty() {
             return Err(AppError::bad_request("name 不能为空"));
@@ -108,14 +108,14 @@ impl RuleInput {
         Ok(())
     }
 
-    /// tool_calls 序列化为 JSON 文本, 写入数据库用.
+    /// tool_calls 序列化为 JSON 文本, 写入数据库
     pub fn tool_calls_json(&self) -> String {
         serde_json::to_string(&self.tool_calls).unwrap_or_else(|_| "[]".to_string())
     }
 }
 
 impl RulePatch {
-    /// 把补丁合并到既有规则上, 得到可全量写入的入参.
+    /// 把补丁合并到既有规则上, 得到可全量写入的入参
     pub fn merge(&self, rule: &Rule) -> RuleInput {
         RuleInput {
             name: self.name.clone().unwrap_or_else(|| rule.name.clone()),

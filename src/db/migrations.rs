@@ -1,9 +1,9 @@
-//! 建表语句. 只增不改: 新改动追加到 ALL 末尾并提升 SCHEMA_VERSION.
+//! 建表语句. 只增不改: 新改动追加到 ALL 末尾并提升 SCHEMA_VERSION
 
-/// 当前 schema 版本, 写入 meta 表.
+/// 当前 schema 版本, 写入 meta 表
 pub const SCHEMA_VERSION: i64 = 1;
 
-/// 全部迁移语句, 必须可重复执行.
+/// 迁移语句
 pub const ALL: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,

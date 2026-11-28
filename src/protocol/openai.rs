@@ -223,6 +223,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
     }
 
     for (index, call) in output.tool_calls.iter().enumerate() {
+        // 首条 delta 只带 id / name, 参数从下一块开始增量输出
         events.push(sse_event(&json!({
             "id": id,
             "object": "chat.completion.chunk",
@@ -235,12 +236,25 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
                         "index": index,
                         "id": call.id,
                         "type": "function",
-                        "function": {"name": call.name, "arguments": call.arguments.to_string()},
+                        "function": {"name": call.name, "arguments": ""},
                     }]
                 },
                 "finish_reason": null,
             }],
         })));
+        for piece in split_text(&call.arguments.to_string(), chunk_size) {
+            events.push(sse_event(&json!({
+                "id": id,
+                "object": "chat.completion.chunk",
+                "created": created,
+                "model": input.model,
+                "choices": [{
+                    "index": 0,
+                    "delta": {"tool_calls": [{"index": index, "function": {"arguments": piece}}]},
+                    "finish_reason": null,
+                }],
+            })));
+        }
     }
 
     events.push(sse_event(&json!({
@@ -277,4 +291,69 @@ pub fn render_error(res: &mut Response, err: &AppError) {
     });
     res.status_code(status);
     res.render(Json(error));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chunk_event_data(event: &str) -> Option<Value> {
+        let line = event.trim();
+        let data = line.strip_prefix("data: ")?;
+        if data == "[DONE]" {
+            return None;
+        }
+        serde_json::from_str(data).ok()
+    }
+
+    #[test]
+    fn tool_call_arguments_stream_incrementally() {
+        let call = ToolCall {
+            id: "call_mock_0".to_string(),
+            name: "search".to_string(),
+            arguments: json!({"query": "rust mock", "top_k": 3}),
+        };
+        let arguments = call.arguments.to_string();
+        let output = ChatOutput {
+            text: String::new(),
+            tool_calls: vec![call],
+            stop_kind: StopKind::ToolCalls,
+            prompt_tokens: 2,
+            completion_tokens: 4,
+        };
+        let input = ChatInput {
+            model: "test-model".to_string(),
+            ..Default::default()
+        };
+
+        let events = render_stream(&input, &output, 4);
+        let mut joined = String::new();
+        let mut first_delta_seen = false;
+        let mut argument_chunks = 0;
+        for event in &events {
+            let Some(value) = chunk_event_data(event) else {
+                continue;
+            };
+            let Some(calls) = value["choices"][0]["delta"]["tool_calls"].as_array() else {
+                continue;
+            };
+            let tool_call = &calls[0];
+            if !first_delta_seen {
+                assert_eq!(tool_call["index"], 0);
+                assert_eq!(tool_call["id"], "call_mock_0");
+                assert_eq!(tool_call["function"]["name"], "search");
+                assert_eq!(tool_call["function"]["arguments"], "");
+                first_delta_seen = true;
+                continue;
+            }
+            let piece = tool_call["function"]["arguments"].as_str().unwrap();
+            assert!(piece.chars().count() <= 4);
+            joined.push_str(piece);
+            argument_chunks += 1;
+        }
+
+        assert!(first_delta_seen);
+        assert!(argument_chunks > 1);
+        assert_eq!(joined, arguments);
+    }
 }

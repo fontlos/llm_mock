@@ -1,36 +1,34 @@
-use clap::Parser;
+//! LLM Mock 服务入口.
+
+mod api;
+mod cli;
+mod db;
+mod engine;
+mod error;
+mod protocol;
+mod state;
+mod web;
+
 use salvo::prelude::*;
-
-#[derive(Parser, Debug)]
-#[command(author, version, about, long_about = None)]
-struct Args {
-    /// Address to listen on
-    #[arg(short, long, default_value = "0.0.0.0")]
-    address: String,
-    /// Port to listen on
-    #[arg(short, long, default_value = "8698")]
-    port: u16,
-}
-
-// Handler for English greeting
-#[handler]
-async fn hello() -> &'static str {
-    "Hello World"
-}
 
 #[tokio::main]
 async fn main() {
-    // Initialize logging subsystem
-    tracing_subscriber::fmt().init();
+    let args = cli::parse();
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .init();
 
-    let args = Args::parse();
+    let database = match db::Db::open(&args.db).await {
+        Ok(database) => database,
+        Err(err) => {
+            tracing::error!("数据库初始化失败: {err}");
+            std::process::exit(1);
+        }
+    };
+    state::init(state::AppState::new(database));
 
     let addr = format!("{}:{}", args.address, args.port);
-    let acceptor = TcpListener::new(addr).bind().await;
-
-    let router = Router::new()
-        .get(hello);
-
-    // Start serving requests
-    Server::new(acceptor).serve(router).await;
+    let acceptor = TcpListener::new(addr.clone()).bind().await;
+    tracing::info!("LLM Mock 已启动: http://{addr}");
+    Server::new(acceptor).serve(api::router()).await;
 }

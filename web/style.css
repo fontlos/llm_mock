@@ -1,0 +1,43 @@
+/* Dashboard 的少量补充样式, 主体用 Tailwind. */
+
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#editor {
+  display: flex;
+}
+
+#editor.hidden {
+  display: none;
+}
+
+input,
+select,
+textarea {
+  border: 1px solid #334155;
+  outline: none;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: #10b981;
+}
+
+.badge {
+  display: inline-block;
+  border-radius: 9999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.7rem;
+}
+
+.badge-on {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+}
+
+.badge-off {
+  background: rgba(148, 163, 184, 0.15);
+  color: #94a3b8;
+}

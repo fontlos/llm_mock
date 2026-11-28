@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LLM Mock Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body class="min-h-screen bg-slate-950 text-slate-100">
+    <header class="border-b border-slate-800 bg-slate-900/60">
+      <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+        <div>
+          <h1 class="text-lg font-semibold">LLM Mock</h1>
+          <p class="text-xs text-slate-400">固定响应规则, 兼容 OpenAI 与 Anthropic</p>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-slate-400">
+          <span id="health" class="rounded bg-slate-800 px-2 py-1">检测中...</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-6xl px-6 py-6">
+      <section class="mb-4 flex items-center justify-between">
+        <h2 class="text-base font-medium">规则列表</h2>
+        <div class="flex gap-2">
+          <button id="btn-refresh" class="rounded border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800">
+            刷新
+          </button>
+          <button id="btn-new" class="rounded bg-emerald-600 px-3 py-1.5 text-sm font-medium hover:bg-emerald-500">
+            新建规则
+          </button>
+        </div>
+      </section>
+
+      <section class="overflow-hidden rounded-lg border border-slate-800">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
+            <tr>
+              <th class="px-3 py-2">ID</th>
+              <th class="px-3 py-2">名称</th>
+              <th class="px-3 py-2">协议</th>
+              <th class="px-3 py-2">模型</th>
+              <th class="px-3 py-2">优先级</th>
+              <th class="px-3 py-2">启用</th>
+              <th class="px-3 py-2">操作</th>
+            </tr>
+          </thead>
+          <tbody id="rules-body" class="divide-y divide-slate-800"></tbody>
+        </table>
+      </section>
+
+      <p id="empty-hint" class="mt-3 hidden text-sm text-slate-500">还没有规则, 点击"新建规则"开始.</p>
+    </main>
+
+    <div id="editor" class="fixed inset-0 hidden items-center justify-center bg-black/70 p-4">
+      <form id="rule-form" class="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-lg border border-slate-700 bg-slate-900 p-5">
+        <h3 id="editor-title" class="mb-4 text-base font-medium">新建规则</h3>
+        <input type="hidden" id="rule-id" />
+
+        <div class="grid grid-cols-2 gap-3">
+          <label class="col-span-2 text-xs text-slate-400">
+            名称
+            <input id="f-name" required class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm text-slate-100" />
+          </label>
+          <label class="text-xs text-slate-400">
+            协议
+            <select id="f-protocol" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm">
+              <option value="any">any</option>
+              <option value="openai">openai</option>
+              <option value="anthropic">anthropic</option>
+            </select>
+          </label>
+          <label class="text-xs text-slate-400">
+            结束原因
+            <select id="f-stop-kind" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm">
+              <option value="stop">stop</option>
+              <option value="tool_calls">tool_calls</option>
+              <option value="length">length</option>
+            </select>
+          </label>
+          <label class="text-xs text-slate-400">
+            模型匹配 (glob)
+            <input id="f-model-pattern" value="*" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="text-xs text-slate-400">
+            优先级 (大者优先)
+            <input id="f-priority" type="number" value="0" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="col-span-2 text-xs text-slate-400">
+            消息包含 (留空表示不限)
+            <input id="f-user-contains" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="col-span-2 text-xs text-slate-400">
+            回复文本
+            <textarea id="f-response-text" rows="3" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 font-mono text-sm"></textarea>
+          </label>
+          <label class="col-span-2 text-xs text-slate-400">
+            工具调用 (JSON 数组, 可留空)
+            <textarea id="f-tool-calls" rows="4" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 font-mono text-xs">[]</textarea>
+          </label>
+          <label class="col-span-2 flex items-center gap-2 text-xs text-slate-400">
+            <input id="f-enabled" type="checkbox" checked class="h-4 w-4" />
+            启用
+          </label>
+        </div>
+
+        <p id="editor-error" class="mt-3 hidden text-sm text-rose-400"></p>
+
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" id="btn-cancel" class="rounded border border-slate-700 px-3 py-1.5 text-sm">取消</button>
+          <button type="submit" class="rounded bg-emerald-600 px-3 py-1.5 text-sm font-medium">保存</button>
+        </div>
+      </form>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

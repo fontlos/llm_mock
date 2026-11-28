@@ -1,0 +1,282 @@
+//! OpenAI 兼容协议
+
+use salvo::http::StatusCode;
+use salvo::prelude::*;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::db::now_secs;
+use crate::error::AppError;
+use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
+
+/// POST /v1/chat/completions 的请求体
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChatRequest {
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub messages: Vec<RawMessage>,
+    #[serde(default)]
+    pub stream: bool,
+    #[serde(default)]
+    pub tools: Vec<Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RawMessage {
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub content: Option<Value>,
+    #[serde(default)]
+    pub tool_calls: Vec<RawToolCall>,
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RawToolCall {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub function: Option<RawFunction>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RawFunction {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub arguments: String,
+}
+
+/// 把 content 扁平化成纯文本
+pub fn content_text(content: &Option<Value>) -> String {
+    match content {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| item.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => String::new(),
+    }
+}
+
+impl ChatRequest {
+    /// 转成统一输入
+    pub fn into_input(self) -> ChatInput {
+        let mut system = None;
+        let mut messages = Vec::new();
+
+        for raw in self.messages {
+            let text = content_text(&raw.content);
+            match raw.role.as_str() {
+                "system" | "developer" => {
+                    if !text.is_empty() {
+                        system = Some(match system {
+                            Some(prev) => format!("{prev}\n{text}"),
+                            None => text,
+                        });
+                    }
+                }
+                _ => messages.push(Message {
+                    role: raw.role,
+                    text,
+                    tool_calls: raw
+                        .tool_calls
+                        .iter()
+                        .map(|call| ToolCall {
+                            id: if call.id.is_empty() {
+                                "call_mock_in".to_string()
+                            } else {
+                                call.id.clone()
+                            },
+                            name: call
+                                .function
+                                .as_ref()
+                                .map(|fun| fun.name.clone())
+                                .unwrap_or_default(),
+                            arguments: call
+                                .function
+                                .as_ref()
+                                .and_then(|fun| serde_json::from_str(&fun.arguments).ok())
+                                .unwrap_or(Value::Null),
+                        })
+                        .collect(),
+                    tool_call_id: raw.tool_call_id,
+                }),
+            }
+        }
+
+        let tool_names = self
+            .tools
+            .iter()
+            .filter_map(|tool| tool.pointer("/function/name").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect();
+
+        ChatInput {
+            model: self.model,
+            stream: self.stream,
+            system,
+            messages,
+            tool_names,
+        }
+    }
+}
+
+/// OpenAI 的 stop_reason.
+fn stop_reason(kind: StopKind) -> &'static str {
+    match kind {
+        StopKind::Stop => "stop",
+        StopKind::ToolCalls => "tool_calls",
+        StopKind::Length => "length",
+    }
+}
+
+fn message_id(prompt_tokens: usize, completion_tokens: usize) -> String {
+    format!("chatcmpl-mock-{}", prompt_tokens + completion_tokens)
+}
+
+fn tool_calls_value(output: &ChatOutput) -> Value {
+    if output.tool_calls.is_empty() {
+        return Value::Null;
+    }
+    Value::Array(
+        output
+            .tool_calls
+            .iter()
+            .map(|call| {
+                json!({
+                    "id": call.id,
+                    "type": "function",
+                    "function": {
+                        "name": call.name,
+                        "arguments": call.arguments.to_string(),
+                    },
+                })
+            })
+            .collect(),
+    )
+}
+
+fn sse_event(data: &Value) -> String {
+    format!("data: {data}\n\n")
+}
+
+/// 非流式响应
+pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
+    let content = if output.text.is_empty() {
+        Value::Null
+    } else {
+        Value::String(output.text.clone())
+    };
+
+    json!({
+        "id": message_id(output.prompt_tokens, output.completion_tokens),
+        "object": "chat.completion",
+        "created": now_secs(),
+        "model": input.model,
+        "choices": [{
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": content,
+                "tool_calls": tool_calls_value(output),
+            },
+            "finish_reason": stop_reason(output.stop_kind),
+        }],
+        "usage": {
+            "prompt_tokens": output.prompt_tokens,
+            "completion_tokens": output.completion_tokens,
+            "total_tokens": output.prompt_tokens + output.completion_tokens,
+        },
+    })
+}
+
+/// 流式响应
+/// TODO: 阶段一只发单块内容, 分片留到阶段二
+pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
+    let id = message_id(output.prompt_tokens, output.completion_tokens);
+    let created = now_secs();
+    let mut body = String::new();
+
+    let head = json!({
+        "id": id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": input.model,
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}],
+    });
+    body.push_str(&sse_event(&head));
+
+    if !output.text.is_empty() {
+        let chunk = json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": input.model,
+            "choices": [{"index": 0, "delta": {"content": output.text}, "finish_reason": null}],
+        });
+        body.push_str(&sse_event(&chunk));
+    }
+
+    for (index, call) in output.tool_calls.iter().enumerate() {
+        let chunk = json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": input.model,
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "tool_calls": [{
+                        "index": index,
+                        "id": call.id,
+                        "type": "function",
+                        "function": {"name": call.name, "arguments": call.arguments.to_string()},
+                    }]
+                },
+                "finish_reason": null,
+            }],
+        });
+        body.push_str(&sse_event(&chunk));
+    }
+
+    let tail = json!({
+        "id": id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": input.model,
+        "choices": [{"index": 0, "delta": {}, "finish_reason": stop_reason(output.stop_kind)}],
+        "usage": {
+            "prompt_tokens": output.prompt_tokens,
+            "completion_tokens": output.completion_tokens,
+            "total_tokens": output.prompt_tokens + output.completion_tokens,
+        },
+    });
+    body.push_str(&sse_event(&tail));
+    body.push_str("data: [DONE]\n\n");
+    body
+}
+
+/// OpenAI 协议的错误响应
+pub fn render_error(res: &mut Response, err: &AppError) {
+    let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let error_type = match err {
+        AppError::BadRequest(_) => "invalid_request_error",
+        AppError::NotFound(_) => "not_found_error",
+        AppError::Db(_) => "server_error",
+    };
+    let error = json!({
+        "error": {
+            "message": err.message(),
+            "type": error_type,
+            "param": null,
+            "code": null,
+        }
+    });
+    res.status_code(status);
+    res.render(Json(error));
+}

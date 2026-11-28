@@ -1,0 +1,165 @@
+//! 规则表的 CRUD
+
+use turso::{Connection, Row};
+
+use crate::db::models::{Rule, RuleInput, ToolCallSpec};
+use crate::db::{Db, now_secs};
+use crate::error::{AppError, Result};
+
+/// 查询列顺序, 必须与 row_to_rule 一致
+const COLUMNS: &str = "id, name, enabled, priority, protocol, model_pattern, user_contains, \
+response_text, tool_calls, stop_kind, created_at, updated_at";
+
+fn row_to_rule(row: &Row) -> Result<Rule> {
+    let tool_calls_raw = row.get::<String>(8)?;
+    let tool_calls =
+        serde_json::from_str::<Vec<ToolCallSpec>>(&tool_calls_raw).unwrap_or_else(|err| {
+            tracing::warn!("规则 tool_calls 解析失败, 按空处理: {err}");
+            Vec::new()
+        });
+
+    Ok(Rule {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        enabled: row.get::<i64>(2)? != 0,
+        priority: row.get(3)?,
+        protocol: row.get(4)?,
+        model_pattern: row.get(5)?,
+        user_contains: row.get(6)?,
+        response_text: row.get(7)?,
+        tool_calls,
+        stop_kind: row.get(9)?,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
+    })
+}
+
+/// 全部规则, 按 priority 降序
+pub async fn list(db: &Db) -> Result<Vec<Rule>> {
+    let conn = db.conn().await;
+    let sql = format!("SELECT {COLUMNS} FROM rules ORDER BY priority DESC, id ASC");
+    let mut rows = conn.query(sql, turso::params![]).await?;
+
+    let mut rules = Vec::new();
+    while let Some(row) = rows.next().await? {
+        rules.push(row_to_rule(&row)?);
+    }
+    Ok(rules)
+}
+
+/// 仅启用的规则, 匹配时使用
+pub async fn list_enabled(db: &Db) -> Result<Vec<Rule>> {
+    let conn = db.conn().await;
+    let sql =
+        format!("SELECT {COLUMNS} FROM rules WHERE enabled = 1 ORDER BY priority DESC, id ASC");
+    let mut rows = conn.query(sql, turso::params![]).await?;
+
+    let mut rules = Vec::new();
+    while let Some(row) = rows.next().await? {
+        rules.push(row_to_rule(&row)?);
+    }
+    Ok(rules)
+}
+
+/// 按 id 取单条, 不存在返回 404
+pub async fn get(db: &Db, id: i64) -> Result<Rule> {
+    let conn = db.conn().await;
+    let sql = format!("SELECT {COLUMNS} FROM rules WHERE id = ?");
+    let mut rows = conn.query(sql, turso::params![id]).await?;
+
+    match rows.next().await? {
+        Some(row) => row_to_rule(&row),
+        None => Err(AppError::not_found(format!("规则 {id} 不存在"))),
+    }
+}
+
+async fn last_insert_id(conn: &Connection) -> Result<i64> {
+    let mut rows = conn
+        .query("SELECT last_insert_rowid()", turso::params![])
+        .await?;
+    match rows.next().await? {
+        Some(row) => Ok(row.get::<i64>(0)?),
+        None => Err(AppError::Db("无法获取新插入行的 id".to_string())),
+    }
+}
+
+/// 新建规则
+pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
+    input.validate()?;
+    let now = now_secs();
+    let conn = db.conn().await;
+
+    conn.execute(
+        "INSERT INTO rules (name, enabled, priority, protocol, model_pattern, user_contains, \
+        response_text, tool_calls, stop_kind, created_at, updated_at) \
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        turso::params![
+            input.name.trim(),
+            i64::from(input.enabled),
+            input.priority,
+            input.protocol.as_str(),
+            input.model_pattern.trim(),
+            input.user_contains.as_str(),
+            input.response_text.as_str(),
+            input.tool_calls_json(),
+            input.stop_kind.as_str(),
+            now,
+            now
+        ],
+    )
+    .await?;
+
+    let id = last_insert_id(&conn).await?;
+    let sql = format!("SELECT {COLUMNS} FROM rules WHERE id = ?");
+    let mut rows = conn.query(sql, turso::params![id]).await?;
+    match rows.next().await? {
+        Some(row) => row_to_rule(&row),
+        None => Err(AppError::Db(format!("规则 {id} 写入后无法读回"))),
+    }
+}
+
+/// 全量更新规则
+pub async fn update(db: &Db, id: i64, input: &RuleInput) -> Result<Rule> {
+    input.validate()?;
+    let now = now_secs();
+    let conn = db.conn().await;
+
+    let changed = conn
+        .execute(
+            "UPDATE rules SET name = ?, enabled = ?, priority = ?, protocol = ?, \
+            model_pattern = ?, user_contains = ?, response_text = ?, tool_calls = ?, \
+            stop_kind = ?, updated_at = ? WHERE id = ?",
+            turso::params![
+                input.name.trim(),
+                i64::from(input.enabled),
+                input.priority,
+                input.protocol.as_str(),
+                input.model_pattern.trim(),
+                input.user_contains.as_str(),
+                input.response_text.as_str(),
+                input.tool_calls_json(),
+                input.stop_kind.as_str(),
+                now,
+                id
+            ],
+        )
+        .await?;
+
+    if changed == 0 {
+        return Err(AppError::not_found(format!("规则 {id} 不存在")));
+    }
+    drop(conn);
+    get(db, id).await
+}
+
+/// 删除规则
+pub async fn delete(db: &Db, id: i64) -> Result<()> {
+    let conn = db.conn().await;
+    let changed = conn
+        .execute("DELETE FROM rules WHERE id = ?", turso::params![id])
+        .await?;
+    if changed == 0 {
+        return Err(AppError::not_found(format!("规则 {id} 不存在")));
+    }
+    Ok(())
+}

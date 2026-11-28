@@ -3,7 +3,9 @@
 use salvo::prelude::*;
 use serde_json::json;
 
-use crate::api::with_db;
+use crate::db::repo;
+
+use super::with_db;
 
 #[handler]
 pub async fn health(res: &mut Response) {
@@ -13,7 +15,7 @@ pub async fn health(res: &mut Response) {
             "name": "llm_mock",
             "version": env!("CARGO_PKG_VERSION"),
             "uptime_secs": app.uptime_secs(),
-            "rule_count": crate::db::repo::list(&app.db).await?.len(),
+            "rule_count": repo::list(&app.db).await?.len(),
         }))
     })
     .await;

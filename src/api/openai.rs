@@ -4,8 +4,9 @@ use salvo::http::{HeaderValue, StatusCode};
 use salvo::prelude::*;
 use serde_json::{Value, json};
 
-
+use crate::db::repo;
 use crate::engine;
+use crate::error::AppError;
 use crate::protocol::ir::Protocol;
 use crate::protocol::openai;
 use crate::protocol::openai::ChatRequest;
@@ -15,6 +16,7 @@ use super::parse_body;
 
 #[handler]
 pub async fn chat_completions(req: &mut Request, res: &mut Response) {
+    // 解析请求
     let raw = match parse_body::<Value>(req).await {
         Ok(raw) => raw,
         Err(err) => return openai::render_error(res, &err),
@@ -22,26 +24,27 @@ pub async fn chat_completions(req: &mut Request, res: &mut Response) {
     let request: ChatRequest = match serde_json::from_value(raw) {
         Ok(request) => request,
         Err(err) => {
-            let err = crate::error::AppError::bad_request(format!("请求体解析失败: {err}"));
+            let err = AppError::bad_request(format!("请求体解析失败: {err}"));
             return openai::render_error(res, &err);
         }
     };
     let input = request.into_input();
 
+    // 选择规则
     let app = match state::try_app() {
         Ok(app) => app,
         Err(err) => return openai::render_error(res, &err),
     };
-
     let rule = match engine::pick_rule(&app.db, Protocol::OpenAi, &input).await {
         Ok(rule) => rule,
         Err(err) => return openai::render_error(res, &err),
     };
-    let output = engine::rule_to_output(rule.as_ref(), &input);
 
+    // 执行规则
+    let output = engine::rule_to_output(rule.as_ref(), &input);
     if input.stream {
         let body = openai::render_stream(&input, &output);
-        // 先设置 content-type, render 只在未设置时才写默认值.
+        // 先设置 content-type, render 只在未设置时才写默认值
         res.headers_mut().insert(
             "content-type",
             HeaderValue::from_static("text/event-stream"),
@@ -62,7 +65,7 @@ pub async fn models(res: &mut Response) {
         Err(err) => return openai::render_error(res, &err),
     };
     let mut ids = vec!["llm-mock".to_string()];
-    if let Ok(rules) = crate::db::repo::list(&app.db).await {
+    if let Ok(rules) = repo::list(&app.db).await {
         for rule in rules {
             let pattern = rule.model_pattern.trim().to_string();
             if !pattern.is_empty() && !pattern.contains('*') && !pattern.contains('?') {

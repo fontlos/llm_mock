@@ -5,6 +5,7 @@ use salvo::prelude::*;
 use serde_json::Value;
 
 use crate::engine;
+use crate::error::AppError;
 use crate::protocol::anthropic;
 use crate::protocol::anthropic::MessagesRequest;
 use crate::protocol::ir::Protocol;
@@ -14,6 +15,7 @@ use super::parse_body;
 
 #[handler]
 pub async fn messages(req: &mut Request, res: &mut Response) {
+    // 解析请求
     let raw = match parse_body::<Value>(req).await {
         Ok(raw) => raw,
         Err(err) => return anthropic::render_error(res, &err),
@@ -21,26 +23,27 @@ pub async fn messages(req: &mut Request, res: &mut Response) {
     let request: MessagesRequest = match serde_json::from_value(raw) {
         Ok(request) => request,
         Err(err) => {
-            let err = crate::error::AppError::bad_request(format!("请求体解析失败: {err}"));
+            let err = AppError::bad_request(format!("请求体解析失败: {err}"));
             return anthropic::render_error(res, &err);
         }
     };
     let input = request.into_input();
 
+    // 选择规则
     let app = match state::try_app() {
         Ok(app) => app,
         Err(err) => return anthropic::render_error(res, &err),
     };
-
     let rule = match engine::pick_rule(&app.db, Protocol::Anthropic, &input).await {
         Ok(rule) => rule,
         Err(err) => return anthropic::render_error(res, &err),
     };
-    let output = engine::rule_to_output(rule.as_ref(), &input);
 
+    // 执行规则
+    let output = engine::rule_to_output(rule.as_ref(), &input);
     if input.stream {
         let body = anthropic::render_stream(&input, &output);
-        // 先设置 content-type, render 只在未设置时才写默认值.
+        // 先设置 content-type, render 只在未设置时才写默认值
         res.headers_mut().insert(
             "content-type",
             HeaderValue::from_static("text/event-stream"),

@@ -3,19 +3,19 @@
 use salvo::prelude::*;
 use serde_json::json;
 
-
 use crate::db::models::{RuleInput, RulePatch};
 use crate::db::repo;
 use crate::error::AppError;
 
-use super::{parse_body, with_db, render_error};
+use super::{parse_body, render_error, with_db};
 
-/// 从路径参数取规则 id.
+/// 从路径参数取规则 id
 fn rule_id(req: &Request) -> crate::error::Result<i64> {
     req.param::<i64>("id")
-        .ok_or_else(|| AppError::bad_request("路径中的 id 不合法"))
+        .ok_or_else(|| AppError::bad_request("规则 id 不合法"))
 }
 
+/// 规则列表
 #[handler]
 pub async fn list(res: &mut Response) {
     with_db(res, |app| async move {
@@ -25,6 +25,7 @@ pub async fn list(res: &mut Response) {
     .await;
 }
 
+/// 规则详情
 #[handler]
 pub async fn get_one(req: &mut Request, res: &mut Response) {
     let id = match rule_id(req) {
@@ -38,6 +39,7 @@ pub async fn get_one(req: &mut Request, res: &mut Response) {
     .await;
 }
 
+/// 创建规则
 #[handler]
 pub async fn create(req: &mut Request, res: &mut Response) {
     let input = match parse_body::<RuleInput>(req).await {
@@ -51,6 +53,7 @@ pub async fn create(req: &mut Request, res: &mut Response) {
     .await;
 }
 
+/// 更新整条规则
 #[handler]
 pub async fn update(req: &mut Request, res: &mut Response) {
     let id = match rule_id(req) {
@@ -68,6 +71,7 @@ pub async fn update(req: &mut Request, res: &mut Response) {
     .await;
 }
 
+/// 修改部分规则
 #[handler]
 pub async fn patch(req: &mut Request, res: &mut Response) {
     let id = match rule_id(req) {
@@ -87,6 +91,7 @@ pub async fn patch(req: &mut Request, res: &mut Response) {
     .await;
 }
 
+/// 删除规则
 #[handler]
 pub async fn remove(req: &mut Request, res: &mut Response) {
     let id = match rule_id(req) {

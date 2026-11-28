@@ -54,7 +54,7 @@ pub fn render_error(res: &mut Response, err: &AppError) {
     res.render(Json(error));
 }
 
-/// 读取并解析 JSON 请求体, 不依赖 content-type.
+/// 读取并解析 JSON 请求体
 pub async fn parse_body<T: DeserializeOwned>(req: &mut Request) -> Result<T> {
     let bytes = req
         .payload()
@@ -64,7 +64,7 @@ pub async fn parse_body<T: DeserializeOwned>(req: &mut Request) -> Result<T> {
         .map_err(|err| AppError::bad_request(format!("请求体解析失败: {err}")))
 }
 
-/// 统一处理: 取全局状态 -> 执行 -> 渲染 JSON 或错误.
+/// 统一数据库交互
 pub async fn with_db<F, Fut>(res: &mut Response, handler: F)
 where
     F: FnOnce(&'static AppState) -> Fut,

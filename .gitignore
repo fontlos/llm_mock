@@ -2,7 +2,3 @@
 /data
 /docs
 AGENTS.md
-*.db
-*.db-journal
-*.db-wal
-*.db-shm

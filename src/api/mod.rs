@@ -6,11 +6,13 @@ pub mod health;
 pub mod openai;
 
 use salvo::http::StatusCode;
+use salvo::http::body::ResBody;
 use salvo::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use std::future::Future;
+use std::time::Duration;
 
 use crate::error::{AppError, Result};
 use crate::state::{self, AppState};
@@ -52,6 +54,22 @@ pub fn render_error(res: &mut Response, err: &AppError) {
     let error = json!({"error": {"message": err.message()}});
     res.status_code(status);
     res.render(Json(error));
+}
+
+/// 以 SSE 通道流式写出事件, 事件之间等待 `interval`
+pub fn stream_body(res: &mut Response, events: Vec<String>, interval: Duration) {
+    let (mut sender, body) = ResBody::channel();
+    res.body(body);
+    tokio::spawn(async move {
+        for (index, event) in events.into_iter().enumerate() {
+            if index > 0 && !interval.is_zero() {
+                tokio::time::sleep(interval).await;
+            }
+            if sender.send_data(event).await.is_err() {
+                break;
+            }
+        }
+    });
 }
 
 /// 读取并解析 JSON 请求体

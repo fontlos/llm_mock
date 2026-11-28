@@ -15,6 +15,12 @@ pub struct Args {
     /// 数据库文件路径
     #[arg(long = "db", default_value = "data/llm_mock.db")]
     pub db: String,
+    /// 流式文本每块的字符数
+    #[arg(long = "stream-chunk-size", default_value_t = 8)]
+    pub stream_chunk_size: usize,
+    /// 流式事件之间的间隔 (毫秒), 0 表示不等待
+    #[arg(long = "stream-interval-ms", default_value_t = 20)]
+    pub stream_interval_ms: u64,
 }
 
 /// 解析进程参数

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::db::now_secs;
 use crate::error::AppError;
+use crate::protocol::chunk::split_text;
 use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
 
 /// POST /v1/chat/completions 的请求体
@@ -196,34 +197,33 @@ pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
 }
 
 /// 流式响应
-/// TODO: 阶段一只发单块内容, 分片留到阶段二
-pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
+///
+/// 文本按 `chunk_size` 个字符切分成多个 chunk, 每个工具调用各占一个 chunk.
+pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) -> Vec<String> {
     let id = message_id(output.prompt_tokens, output.completion_tokens);
     let created = now_secs();
-    let mut body = String::new();
+    let mut events = Vec::new();
 
-    let head = json!({
+    events.push(sse_event(&json!({
         "id": id,
         "object": "chat.completion.chunk",
         "created": created,
         "model": input.model,
         "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}],
-    });
-    body.push_str(&sse_event(&head));
+    })));
 
-    if !output.text.is_empty() {
-        let chunk = json!({
+    for piece in split_text(&output.text, chunk_size) {
+        events.push(sse_event(&json!({
             "id": id,
             "object": "chat.completion.chunk",
             "created": created,
             "model": input.model,
-            "choices": [{"index": 0, "delta": {"content": output.text}, "finish_reason": null}],
-        });
-        body.push_str(&sse_event(&chunk));
+            "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": null}],
+        })));
     }
 
     for (index, call) in output.tool_calls.iter().enumerate() {
-        let chunk = json!({
+        events.push(sse_event(&json!({
             "id": id,
             "object": "chat.completion.chunk",
             "created": created,
@@ -240,11 +240,10 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
                 },
                 "finish_reason": null,
             }],
-        });
-        body.push_str(&sse_event(&chunk));
+        })));
     }
 
-    let tail = json!({
+    events.push(sse_event(&json!({
         "id": id,
         "object": "chat.completion.chunk",
         "created": created,
@@ -255,10 +254,9 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
             "completion_tokens": output.completion_tokens,
             "total_tokens": output.prompt_tokens + output.completion_tokens,
         },
-    });
-    body.push_str(&sse_event(&tail));
-    body.push_str("data: [DONE]\n\n");
-    body
+    })));
+    events.push("data: [DONE]\n\n".to_string());
+    events
 }
 
 /// OpenAI 协议的错误响应

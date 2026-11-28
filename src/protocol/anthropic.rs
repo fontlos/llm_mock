@@ -1,4 +1,4 @@
-//! Anthropic 兼容协议: 请求解析与响应渲染.
+//! Anthropic 兼容协议
 
 use salvo::http::StatusCode;
 use salvo::prelude::*;
@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::error::AppError;
 use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
 
-/// POST /v1/messages 的请求体, 只取需要的字段.
+/// POST /v1/messages 的请求体
 #[derive(Debug, Clone, Deserialize)]
 pub struct MessagesRequest {
     #[serde(default)]
@@ -31,13 +31,26 @@ pub struct RawMessage {
     pub content: Option<Value>,
 }
 
+/// 把 content 扁平化成纯文本
+fn content_text(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items
+            .iter()
+            .filter_map(|item| item.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => String::new(),
+    }
+}
+
 impl MessagesRequest {
-    /// 转成统一输入.
+    /// 转成统一输入
     pub fn into_input(self) -> ChatInput {
         let system = self
             .system
             .as_ref()
-            .map(collect_blocks)
+            .map(content_text)
             .filter(|text| !text.is_empty());
 
         let messages = self
@@ -74,7 +87,7 @@ impl MessagesRequest {
                         (text, calls)
                     }
                     _ => (
-                        collect_blocks(&raw.content.clone().unwrap_or(Value::Null)),
+                        content_text(&raw.content.clone().unwrap_or(Value::Null)),
                         Vec::new(),
                     ),
                 };
@@ -118,20 +131,7 @@ impl MessagesRequest {
     }
 }
 
-/// 把 content (字符串或内容块数组) 拍平成纯文本.
-fn collect_blocks(content: &Value) -> String {
-    match content {
-        Value::String(text) => text.clone(),
-        Value::Array(items) => items
-            .iter()
-            .filter_map(|item| item.get("text").and_then(Value::as_str))
-            .collect::<Vec<_>>()
-            .join(""),
-        _ => String::new(),
-    }
-}
-
-/// Anthropic 的 stop_reason.
+/// Anthropic 的 stop_reason
 fn stop_reason(kind: StopKind) -> &'static str {
     match kind {
         StopKind::Stop => "end_turn",
@@ -140,11 +140,11 @@ fn stop_reason(kind: StopKind) -> &'static str {
     }
 }
 
-fn sse_named(event: &str, data: &Value) -> String {
+fn sse_event(event: &str, data: &Value) -> String {
     format!("event: {event}\ndata: {data}\n\n")
 }
 
-/// 非流式响应.
+/// 非流式响应
 pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
     let mut content = Vec::new();
     if !output.text.is_empty() {
@@ -177,11 +177,12 @@ pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
     })
 }
 
-/// 流式响应. 阶段一只发单块内容, 分片留到阶段二.
+/// 流式响应
+/// TODO: 阶段一只发单块内容, 分片留到阶段二
 pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
     let mut body = String::new();
 
-    body.push_str(&sse_named(
+    body.push_str(&sse_event(
         "message_start",
         &json!({
             "type": "message_start",
@@ -200,7 +201,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
 
     let mut block_index = 0;
     if !output.text.is_empty() {
-        body.push_str(&sse_named(
+        body.push_str(&sse_event(
             "content_block_start",
             &json!({
                 "type": "content_block_start",
@@ -208,7 +209,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
                 "content_block": {"type": "text", "text": ""},
             }),
         ));
-        body.push_str(&sse_named(
+        body.push_str(&sse_event(
             "content_block_delta",
             &json!({
                 "type": "content_block_delta",
@@ -216,7 +217,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
                 "delta": {"type": "text_delta", "text": output.text},
             }),
         ));
-        body.push_str(&sse_named(
+        body.push_str(&sse_event(
             "content_block_stop",
             &json!({"type": "content_block_stop", "index": block_index}),
         ));
@@ -224,7 +225,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
     }
 
     for call in &output.tool_calls {
-        body.push_str(&sse_named(
+        body.push_str(&sse_event(
             "content_block_start",
             &json!({
                 "type": "content_block_start",
@@ -237,7 +238,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
                 },
             }),
         ));
-        body.push_str(&sse_named(
+        body.push_str(&sse_event(
             "content_block_delta",
             &json!({
                 "type": "content_block_delta",
@@ -245,14 +246,14 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
                 "delta": {"type": "input_json_delta", "partial_json": call.arguments.to_string()},
             }),
         ));
-        body.push_str(&sse_named(
+        body.push_str(&sse_event(
             "content_block_stop",
             &json!({"type": "content_block_stop", "index": block_index}),
         ));
         block_index += 1;
     }
 
-    body.push_str(&sse_named(
+    body.push_str(&sse_event(
         "message_delta",
         &json!({
             "type": "message_delta",
@@ -260,7 +261,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
             "usage": {"output_tokens": output.completion_tokens},
         }),
     ));
-    body.push_str(&sse_named("message_stop", &json!({"type": "message_stop"})));
+    body.push_str(&sse_event("message_stop", &json!({"type": "message_stop"})));
     body
 }
 

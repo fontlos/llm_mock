@@ -1,4 +1,4 @@
-//! OpenAI 兼容协议: 请求解析与响应渲染.
+//! OpenAI 兼容协议
 
 use salvo::http::StatusCode;
 use salvo::prelude::*;
@@ -9,7 +9,7 @@ use crate::db::now_secs;
 use crate::error::AppError;
 use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
 
-/// POST /v1/chat/completions 的请求体, 只取需要的字段.
+/// POST /v1/chat/completions 的请求体
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChatRequest {
     #[serde(default)]
@@ -50,8 +50,21 @@ pub struct RawFunction {
     pub arguments: String,
 }
 
+/// 把 content 扁平化成纯文本
+pub fn content_text(content: &Option<Value>) -> String {
+    match content {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| item.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => String::new(),
+    }
+}
+
 impl ChatRequest {
-    /// 转成统一输入.
+    /// 转成统一输入
     pub fn into_input(self) -> ChatInput {
         let mut system = None;
         let mut messages = Vec::new();
@@ -113,21 +126,8 @@ impl ChatRequest {
     }
 }
 
-/// content 既可能是字符串, 也可能是内容块数组.
-pub fn content_text(content: &Option<Value>) -> String {
-    match content {
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Array(items)) => items
-            .iter()
-            .filter_map(|item| item.get("text").and_then(Value::as_str))
-            .collect::<Vec<_>>()
-            .join(""),
-        _ => String::new(),
-    }
-}
-
-/// OpenAI 的 finish_reason.
-fn finish_reason(kind: StopKind) -> &'static str {
+/// OpenAI 的 stop_reason.
+fn stop_reason(kind: StopKind) -> &'static str {
     match kind {
         StopKind::Stop => "stop",
         StopKind::ToolCalls => "tool_calls",
@@ -165,7 +165,7 @@ fn sse_event(data: &Value) -> String {
     format!("data: {data}\n\n")
 }
 
-/// 非流式响应.
+/// 非流式响应
 pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
     let content = if output.text.is_empty() {
         Value::Null
@@ -185,7 +185,7 @@ pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
                 "content": content,
                 "tool_calls": tool_calls_value(output),
             },
-            "finish_reason": finish_reason(output.stop_kind),
+            "finish_reason": stop_reason(output.stop_kind),
         }],
         "usage": {
             "prompt_tokens": output.prompt_tokens,
@@ -195,7 +195,8 @@ pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
     })
 }
 
-/// 流式响应. 阶段一只发单块内容, 分片留到阶段二.
+/// 流式响应
+/// TODO: 阶段一只发单块内容, 分片留到阶段二
 pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
     let id = message_id(output.prompt_tokens, output.completion_tokens);
     let created = now_secs();
@@ -248,7 +249,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
         "object": "chat.completion.chunk",
         "created": created,
         "model": input.model,
-        "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason(output.stop_kind)}],
+        "choices": [{"index": 0, "delta": {}, "finish_reason": stop_reason(output.stop_kind)}],
         "usage": {
             "prompt_tokens": output.prompt_tokens,
             "completion_tokens": output.completion_tokens,

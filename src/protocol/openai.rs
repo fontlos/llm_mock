@@ -1,9 +1,12 @@
 //! OpenAI 兼容协议: 请求解析与响应渲染.
 
+use salvo::http::StatusCode;
+use salvo::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::db::now_secs;
+use crate::error::AppError;
 use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
 
 /// POST /v1/chat/completions 的请求体, 只取需要的字段.
@@ -255,4 +258,32 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput) -> String {
     body.push_str(&sse_event(&tail));
     body.push_str("data: [DONE]\n\n");
     body
+}
+
+/// 错误类型字符串
+fn error_type(err: &AppError) -> &'static str {
+    match err {
+        AppError::BadRequest(_) => "invalid_request_error",
+        AppError::NotFound(_) => "not_found_error",
+        AppError::Db(_) => "server_error",
+    }
+}
+
+/// OpenAI 形状的错误体
+pub(crate) fn error_body(err: &AppError) -> Value {
+    json!({
+        "error": {
+            "message": err.message(),
+            "type": error_type(err),
+            "param": null,
+            "code": null,
+        }
+    })
+}
+
+/// 按 OpenAI 协议写错误响应
+pub fn render_error(res: &mut Response, err: &AppError) {
+    let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    res.status_code(status);
+    res.render(Json(error_body(err)));
 }

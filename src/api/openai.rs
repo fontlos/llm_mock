@@ -4,10 +4,10 @@ use salvo::http::{HeaderValue, StatusCode};
 use salvo::prelude::*;
 use serde_json::{Value, json};
 
-use crate::api::{parse_body, write_error};
+use crate::api::parse_body;
 use crate::engine;
 use crate::protocol::ir::Protocol;
-use crate::protocol::openai as openai_protocol;
+use crate::protocol::openai;
 use crate::protocol::openai::ChatRequest;
 use crate::state;
 
@@ -15,30 +15,30 @@ use crate::state;
 pub async fn chat_completions(req: &mut Request, res: &mut Response) {
     let raw = match parse_body::<Value>(req).await {
         Ok(raw) => raw,
-        Err(err) => return write_error(res, &err, Protocol::OpenAi),
+        Err(err) => return openai::render_error(res, &err),
     };
     let request: ChatRequest = match serde_json::from_value(raw) {
         Ok(request) => request,
         Err(err) => {
             let err = crate::error::AppError::bad_request(format!("请求体解析失败: {err}"));
-            return write_error(res, &err, Protocol::OpenAi);
+            return openai::render_error(res, &err);
         }
     };
     let input = request.into_input();
 
     let app = match state::try_app() {
         Ok(app) => app,
-        Err(err) => return write_error(res, &err, Protocol::OpenAi),
+        Err(err) => return openai::render_error(res, &err),
     };
 
     let rule = match engine::pick_rule(&app.db, Protocol::OpenAi, &input).await {
         Ok(rule) => rule,
-        Err(err) => return write_error(res, &err, Protocol::OpenAi),
+        Err(err) => return openai::render_error(res, &err),
     };
     let output = engine::rule_to_output(rule.as_ref(), &input);
 
     if input.stream {
-        let body = openai_protocol::render_stream(&input, &output);
+        let body = openai::render_stream(&input, &output);
         // 先设置 content-type, render 只在未设置时才写默认值.
         res.headers_mut().insert(
             "content-type",
@@ -49,7 +49,7 @@ pub async fn chat_completions(req: &mut Request, res: &mut Response) {
         res.render(Text::Plain(body));
     } else {
         res.status_code(StatusCode::OK);
-        res.render(Json(openai_protocol::render(&input, &output)));
+        res.render(Json(openai::render(&input, &output)));
     }
 }
 
@@ -57,7 +57,7 @@ pub async fn chat_completions(req: &mut Request, res: &mut Response) {
 pub async fn models(res: &mut Response) {
     let app = match state::try_app() {
         Ok(app) => app,
-        Err(err) => return write_error(res, &err, Protocol::OpenAi),
+        Err(err) => return openai::render_error(res, &err),
     };
     let mut ids = vec!["llm-mock".to_string()];
     if let Ok(rules) = crate::db::repo::list(&app.db).await {

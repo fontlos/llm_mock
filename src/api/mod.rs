@@ -8,12 +8,11 @@ pub mod openai;
 use salvo::http::StatusCode;
 use salvo::prelude::*;
 use serde::de::DeserializeOwned;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use std::future::Future;
 
 use crate::error::{AppError, Result};
-use crate::protocol::ir::Protocol;
 use crate::state::{self, AppState};
 use crate::web;
 
@@ -37,35 +36,26 @@ pub fn router() -> Router {
         .push(Router::with_path("v1/messages").post(anthropic::messages))
         .push(Router::with_path("v1/models").get(openai::models))
         .push(Router::with_path("api/{**rest}").goal(api_not_found))
+        .push(Router::with_path("v1/{**rest}").goal(api_not_found))
         .push(Router::with_path("{**rest}").get(web::assets))
         .get(web::index)
 }
 
 #[handler]
 async fn api_not_found(res: &mut Response) {
-    write_error(res, &AppError::not_found("接口不存在"), Protocol::OpenAi);
+    write_error(res, &AppError::not_found("接口不存在"));
 }
 
-/// 按协议写错误响应.
-pub fn write_error(res: &mut Response, err: &AppError, protocol: Protocol) {
+/// 中立错误体, 只描述消息, 不带协议词汇.
+fn error_body(err: &AppError) -> Value {
+    json!({"error": {"message": err.message()}})
+}
+
+/// 写中立错误响应, 仅用于非 LLM 协议端点.
+pub fn write_error(res: &mut Response, err: &AppError) {
     let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     res.status_code(status);
-
-    let body = match protocol {
-        Protocol::OpenAi => json!({
-            "error": {
-                "message": err.message(),
-                "type": err.kind(),
-                "param": null,
-                "code": null,
-            }
-        }),
-        Protocol::Anthropic => json!({
-            "type": "error",
-            "error": {"type": err.kind(), "message": err.message()},
-        }),
-    };
-    res.render(Json(body));
+    res.render(Json(error_body(err)));
 }
 
 /// 读取并解析 JSON 请求体, 不依赖 content-type.
@@ -90,8 +80,21 @@ where
                 res.status_code(StatusCode::OK);
                 res.render(Json(body));
             }
-            Err(err) => write_error(res, &err, Protocol::OpenAi),
+            Err(err) => write_error(res, &err),
         },
-        Err(err) => write_error(res, &err, Protocol::OpenAi),
+        Err(err) => write_error(res, &err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_error_body_has_no_protocol_fields() {
+        let body = error_body(&AppError::not_found("接口不存在"));
+        assert_eq!(body["error"]["message"], "接口不存在");
+        assert!(body["error"]["type"].is_null());
+        assert!(body["type"].is_null());
     }
 }

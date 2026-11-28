@@ -37,15 +37,6 @@ impl AppError {
         }
     }
 
-    /// 协议无关的错误类型字符串
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Self::BadRequest(_) => "invalid_request_error",
-            Self::NotFound(_) => "not_found_error",
-            Self::Db(_) => "internal_error",
-        }
-    }
-
     pub fn message(&self) -> &str {
         match self {
             Self::BadRequest(message) | Self::NotFound(message) | Self::Db(message) => message,

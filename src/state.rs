@@ -1,7 +1,7 @@
 //! 全局运行状态
 
 use std::sync::OnceLock;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::db::Db;
 use crate::error::{AppError, Result};
@@ -10,13 +10,19 @@ use crate::error::{AppError, Result};
 pub struct AppState {
     pub db: Db,
     pub started_at: SystemTime,
+    /// 流式文本每块的字符数
+    pub stream_chunk_size: usize,
+    /// 流式事件之间的间隔
+    pub stream_interval: Duration,
 }
 
 impl AppState {
-    pub fn new(db: Db) -> Self {
+    pub fn new(db: Db, stream_chunk_size: usize, stream_interval_ms: u64) -> Self {
         Self {
             db,
             started_at: SystemTime::now(),
+            stream_chunk_size,
+            stream_interval: Duration::from_millis(stream_interval_ms),
         }
     }
 

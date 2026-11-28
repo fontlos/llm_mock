@@ -24,7 +24,11 @@ async fn main() {
         }
     };
 
-    state::init(state::AppState::new(database));
+    state::init(state::AppState::new(
+        database,
+        args.stream_chunk_size,
+        args.stream_interval_ms,
+    ));
 
     let addr = format!("{}:{}", args.address, args.port);
     let acceptor = TcpListener::new(addr.clone()).bind().await;

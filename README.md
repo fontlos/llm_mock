@@ -55,7 +55,7 @@ LLM Mock 是一个基于 Rust + Salvo + Turso 的 LLM 模拟测试工具.
 | --- | --- |
 | `name` | 备注名, 不参与匹配 |
 | `enabled` | 开关 |
-| `priority` | 排序权重, 越大越先被检查; 同权重按 `id` 升序 |
+| `priority` | 优先级, 越大越先被检查; 同权重按 `id` 升序 |
 | `protocol` | `any` / `openai` / `anthropic` |
 | `model_pattern` | glob (只支持 `*` 与 `?`, 大小写不敏感), 匹配请求里的 `model` |
 | `user_contains` | 非空时, 任意一条消息的文本要包含该子串 |

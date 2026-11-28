@@ -7,9 +7,13 @@ use crate::error::{AppError, Result};
 /// 一条固定响应规则
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Rule {
+    /// 数据库自增 id
     pub id: i64,
+    /// 规则名称, 用于管理界面显示
     pub name: String,
+    /// 是否启用
     pub enabled: bool,
+    /// 优先级, 数值越大优先级越高
     pub priority: i64,
     /// any / openai / anthropic
     pub protocol: String,
@@ -17,15 +21,18 @@ pub struct Rule {
     pub model_pattern: String,
     /// 任一消息文本包含该子串才命中, 空串表示不限
     pub user_contains: String,
+    /// 响应文本
     pub response_text: String,
+    /// 工具调用, JSON 数组
     pub tool_calls: Vec<ToolCallSpec>,
+    /// 协议无关的停止条件, 渲染为对应协议的具体原因
     /// stop / tool_calls / length
     pub stop_kind: String,
     pub created_at: i64,
     pub updated_at: i64,
 }
 
-/// 模拟的工具调用
+/// 工具调用
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCallSpec {
     pub name: String,

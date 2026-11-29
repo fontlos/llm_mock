@@ -1,4 +1,4 @@
-//! 内嵌静态资源与前端路由兜底.
+//! Dashboard 及其内嵌静态资源
 
 use rust_embed::RustEmbed;
 use salvo::http::{HeaderValue, StatusCode};
@@ -32,33 +32,27 @@ fn serve(name: &str, res: &mut Response) -> bool {
     true
 }
 
-/// Dashboard 首页
-#[handler]
-pub async fn index(res: &mut Response) {
-    if !serve("index.html", res) {
-        res.status_code(StatusCode::NOT_FOUND);
-        res.render(Text::Plain("Dashboard 资源缺失"));
-    }
-}
-
-/// 静态资源, 文件不存在时回落到 index.html
+/// Dashboard 与内嵌静态资源, 根路径返回 index.html, 文件不存在返回 404
 #[handler]
 pub async fn assets(req: &mut Request, res: &mut Response) {
     let path = req.param::<String>("rest").unwrap_or_default();
+    let name = if path.is_empty() {
+        "index.html"
+    } else {
+        path.as_str()
+    };
 
     // 禁止路径穿越
-    if path.contains("..") {
+    if name.contains("..") {
         res.status_code(StatusCode::NOT_FOUND);
         res.render(Text::Plain("Not found"));
         return;
     }
 
-    if !path.is_empty() && serve(&path, res) {
+    if serve(name, res) {
         return;
     }
 
-    if !serve("index.html", res) {
-        res.status_code(StatusCode::NOT_FOUND);
-        res.render(Text::Plain("Dashboard 资源缺失"));
-    }
+    res.status_code(StatusCode::NOT_FOUND);
+    res.render(Text::Plain("Not found"));
 }

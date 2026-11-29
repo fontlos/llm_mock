@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use crate::db::now_secs;
 use crate::error::AppError;
-use crate::utils::split_text;
 use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
+use crate::utils::split_text;
 
 /// POST /v1/chat/completions 的请求体
 #[derive(Debug, Clone, Deserialize)]

@@ -6,8 +6,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::error::AppError;
-use crate::utils::split_text;
 use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
+use crate::utils::split_text;
 
 /// POST /v1/messages 的请求体
 #[derive(Debug, Clone, Deserialize)]

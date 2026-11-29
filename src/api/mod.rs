@@ -40,7 +40,6 @@ pub fn router() -> Router {
         .push(Router::with_path("api/{**rest}").goal(api_not_found))
         .push(Router::with_path("v1/{**rest}").goal(api_not_found))
         .push(Router::with_path("{**rest}").get(web::assets))
-        .get(web::index)
 }
 
 #[handler]

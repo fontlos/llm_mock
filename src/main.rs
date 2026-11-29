@@ -5,6 +5,7 @@ mod engine;
 mod error;
 mod protocol;
 mod state;
+mod utils;
 mod web;
 
 use salvo::prelude::*;
@@ -27,7 +28,7 @@ async fn main() {
     state::init(state::AppState::new(
         database,
         args.stream_chunk_size,
-        args.stream_interval_ms,
+        args.stream_interval,
     ));
 
     let addr = format!("{}:{}", args.address, args.port);

@@ -56,7 +56,7 @@ pub fn render_error(res: &mut Response, err: &AppError) {
     res.render(Json(error));
 }
 
-/// 以 SSE 通道流式写出事件, 事件之间等待 `interval`
+/// 以 SSE 通道流式写出事件, 事件之间等待 `interval`, 模拟延迟
 pub fn stream_body(res: &mut Response, events: Vec<String>, interval: Duration) {
     let (mut sender, body) = ResBody::channel();
     res.body(body);

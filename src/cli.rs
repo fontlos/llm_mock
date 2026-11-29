@@ -19,8 +19,8 @@ pub struct Args {
     #[arg(long = "stream-chunk-size", default_value_t = 8)]
     pub stream_chunk_size: usize,
     /// 流式事件之间的间隔 (毫秒), 0 表示不等待
-    #[arg(long = "stream-interval-ms", default_value_t = 20)]
-    pub stream_interval_ms: u64,
+    #[arg(long = "stream-interval", default_value_t = 20)]
+    pub stream_interval: u64,
 }
 
 /// 解析进程参数

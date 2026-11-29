@@ -1,0 +1,180 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 是否创建 Release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+          override: true
+          rustflags: ""
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --all-targets
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
+          override: true
+          rustflags: ""
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          triple="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')"
+          archive="llm_mock-${triple}.zip"
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then
+            powershell -NoProfile -Command "Compress-Archive -Path 'target/release/llm_mock.exe' -DestinationPath '${archive}' -Force"
+          else
+            zip -j "${archive}" target/release/llm_mock
+          fi
+          echo "ARCHIVE_NAME=${archive}" >> "${GITHUB_ENV}"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.os }}
+          path: ${{ env.ARCHIVE_NAME }}
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: build
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Prepare metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # 版本 tag 与 nightly 共用后续流程
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            kind="version"
+            tag="${GITHUB_REF_NAME}"
+            title="Build-${tag}"
+            prerelease="false"
+            cargo_version="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
+            if [[ "v${cargo_version}" != "${tag}" ]]; then
+              echo "::error::tag ${tag} 与 Cargo.toml 中的版本 v${cargo_version} 不一致"
+              exit 1
+            fi
+            base_tag="$(git describe --tags --abbrev=0 --match 'v*' "${tag}^" 2>/dev/null || true)"
+            range="${base_tag:+${base_tag}..}${tag}"
+            baseline="对比基线: ${base_tag:-无 (首个版本)}"
+            trigger="版本 tag"
+          else
+            kind="nightly"
+            stamp="$(date -u +%Y.%m.%d)"
+            sha="$(git rev-parse --short=7 HEAD)"
+            tag="nightly-${stamp}-${sha}"
+            title="Nightly-${stamp}-${sha}"
+            prerelease="true"
+            base_tag="$(git describe --tags --abbrev=0 --match 'nightly-*' HEAD 2>/dev/null || true)"
+            range="${base_tag:+${base_tag}..}HEAD"
+            baseline="对比基线: ${base_tag:-无 (首次构建)}"
+            if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+              trigger="手动触发"
+            else
+              trigger="合入 main"
+            fi
+          fi
+
+          total="$(git rev-list --no-merges --count "${range}")"
+          commits="$(git log --no-merges --max-count=100 --date=short --pretty='- %h %s (%an, %ad)' "${range}")"
+          if [[ -z "${commits}" ]]; then
+            commits="与基线相同, 没有新提交."
+          elif [[ "${total}" -gt 100 ]]; then
+            commits="${commits}"$'\n\n'"共 ${total} 个提交, 仅显示最近 100 个."
+          fi
+
+          # 仓库没有 CHANGELOG, 发布说明直接列出本次构建包含的提交
+          {
+            echo "- 构建类型: ${kind} (${trigger})"
+            echo "- 引用: ${GITHUB_REF_NAME}"
+            echo "- 提交: ${GITHUB_SHA}"
+            echo "- 构建时间 (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "- ${baseline}"
+            echo
+            echo "## 本次构建包含的提交 (${total} 个)"
+            echo
+            printf '%s\n' "${commits}"
+          } > release_body.md
+
+          {
+            echo "kind=${kind}"
+            echo "tag=${tag}"
+            echo "title=${title}"
+            echo "prerelease=${prerelease}"
+            echo "body<<RELEASE_BODY_EOF"
+            cat release_body.md
+            echo "RELEASE_BODY_EOF"
+          } >> "${GITHUB_OUTPUT}"
+      - name: Create Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.title }}
+          target_commitish: ${{ github.sha }}
+          body: ${{ steps.meta.outputs.body }}
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          make_latest: ${{ steps.meta.outputs.kind == 'version' }}
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          files: |
+            artifacts/*/*.zip

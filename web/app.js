@@ -1,9 +1,8 @@
-// LLM Mock Dashboard 前端逻辑, 原生 JS, 无构建步骤.
-
 const $ = (id) => document.getElementById(id);
 
 const state = {
   rules: [],
+  health: null,
 };
 
 function showError(message) {
@@ -40,13 +39,35 @@ async function api(path, options) {
 async function loadHealth() {
   try {
     const health = await api("/api/health");
-    $("health").textContent =
-      "v" + health.version + " · 规则 " + health.rule_count + " · 运行 " + health.uptime_secs + "s";
-    $("health").className = "rounded bg-emerald-900/40 px-2 py-1 text-emerald-300";
+    state.health = {
+      version: health.version,
+      ruleCount: health.rule_count,
+      uptimeSecs: health.uptime_secs,
+      fetchedAt: Date.now(),
+    };
+    renderHealth();
   } catch (err) {
+    state.health = null;
     $("health").textContent = "服务异常";
     $("health").className = "rounded bg-rose-900/40 px-2 py-1 text-rose-300";
   }
+}
+
+function renderHealth() {
+  const health = state.health;
+  if (!health) {
+    return;
+  }
+  const elapsed = Math.max(0, Math.floor((Date.now() - health.fetchedAt) / 1000));
+  $("health").textContent =
+    "v" +
+    health.version +
+    " · 规则 " +
+    health.ruleCount +
+    " · 运行 " +
+    (health.uptimeSecs + elapsed) +
+    "s";
+  $("health").className = "rounded bg-emerald-900/40 px-2 py-1 text-emerald-300";
 }
 
 async function loadRules() {
@@ -231,6 +252,14 @@ $("rule-form").addEventListener("submit", saveRule);
 $("editor").addEventListener("click", (event) => {
   if (event.target === $("editor")) {
     closeEditor();
+  }
+});
+
+// 运行时间用本地时间差重绘, 不轮询 /api/health, 避免每秒查库
+setInterval(renderHealth, 1000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    renderHealth();
   }
 });
 

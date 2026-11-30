@@ -7,6 +7,7 @@ pub mod openai;
 
 use salvo::http::StatusCode;
 use salvo::http::body::ResBody;
+use salvo::http::request::SecureMaxSize;
 use salvo::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -18,9 +19,13 @@ use crate::error::{AppError, Result};
 use crate::state::{self, AppState};
 use crate::web;
 
+/// 请求体默认上限, 8 MiB
+pub const DEFAULT_MAX_BODY_SIZE: usize = 8 * 1024 * 1024;
+
 /// 路由
-pub fn router() -> Router {
+pub fn router(max_body_size: usize) -> Router {
     Router::new()
+        .hoop(SecureMaxSize::new(max_body_size))
         .push(Router::with_path("api/health").get(health::health))
         .push(
             Router::with_path("api/rules")

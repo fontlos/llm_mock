@@ -9,6 +9,9 @@ use crate::error::AppError;
 use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
 use crate::utils::split_text;
 
+/// Mock 思考块签名, 真实 API 用它校验思考块, 这里固定占位
+const MOCK_SIGNATURE: &str = "mock-signature";
+
 /// POST /v1/messages 的请求体
 #[derive(Debug, Clone, Deserialize)]
 pub struct MessagesRequest {
@@ -148,6 +151,13 @@ fn sse_event(event: &str, data: &Value) -> String {
 /// 非流式响应
 pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
     let mut content = Vec::new();
+    if !output.reasoning.is_empty() {
+        content.push(json!({
+            "type": "thinking",
+            "thinking": output.reasoning,
+            "signature": MOCK_SIGNATURE,
+        }));
+    }
     if !output.text.is_empty() {
         content.push(json!({"type": "text", "text": output.text}));
     }
@@ -202,6 +212,40 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
     ));
 
     let mut block_index = 0;
+    if !output.reasoning.is_empty() {
+        events.push(sse_event(
+            "content_block_start",
+            &json!({
+                "type": "content_block_start",
+                "index": block_index,
+                "content_block": {"type": "thinking", "thinking": ""},
+            }),
+        ));
+        for piece in split_text(&output.reasoning, chunk_size) {
+            events.push(sse_event(
+                "content_block_delta",
+                &json!({
+                    "type": "content_block_delta",
+                    "index": block_index,
+                    "delta": {"type": "thinking_delta", "thinking": piece},
+                }),
+            ));
+        }
+        events.push(sse_event(
+            "content_block_delta",
+            &json!({
+                "type": "content_block_delta",
+                "index": block_index,
+                "delta": {"type": "signature_delta", "signature": MOCK_SIGNATURE},
+            }),
+        ));
+        events.push(sse_event(
+            "content_block_stop",
+            &json!({"type": "content_block_stop", "index": block_index}),
+        ));
+        block_index += 1;
+    }
+
     if !output.text.is_empty() {
         events.push(sse_event(
             "content_block_start",
@@ -348,5 +392,69 @@ mod tests {
         assert_eq!(starts, 1);
         assert!(deltas > 1);
         assert_eq!(joined, arguments);
+    }
+
+    #[test]
+    fn thinking_precedes_text() {
+        let output = ChatOutput {
+            text: "answer".to_string(),
+            reasoning: "think".to_string(),
+            tool_calls: Vec::new(),
+            stop_kind: StopKind::Stop,
+            prompt_tokens: 2,
+            completion_tokens: 3,
+        };
+        let input = ChatInput {
+            model: "claude-test".to_string(),
+            ..Default::default()
+        };
+
+        let rendered = render(&input, &output);
+        assert_eq!(rendered["content"][0]["type"], "thinking");
+        assert_eq!(rendered["content"][0]["thinking"], "think");
+        assert_eq!(rendered["content"][0]["signature"], MOCK_SIGNATURE);
+        assert_eq!(rendered["content"][1]["type"], "text");
+        assert_eq!(rendered["content"][1]["text"], "answer");
+
+        let events = render_stream(&input, &output, 2);
+        let mut thinking = String::new();
+        let mut text = String::new();
+        let mut signature_seen = false;
+        let mut text_started = false;
+        let mut thinking_start_index = None;
+        let mut text_start_index = None;
+        for event in &events {
+            let value = event_data(event);
+            match value["type"].as_str().unwrap_or_default() {
+                "content_block_start" => match value["content_block"]["type"].as_str() {
+                    Some("thinking") => thinking_start_index = value["index"].as_i64(),
+                    Some("text") => text_start_index = value["index"].as_i64(),
+                    _ => {}
+                },
+                "content_block_delta" => match value["delta"]["type"].as_str() {
+                    Some("thinking_delta") => {
+                        assert!(!text_started);
+                        thinking.push_str(value["delta"]["thinking"].as_str().unwrap());
+                    }
+                    Some("signature_delta") => {
+                        assert_eq!(value["delta"]["signature"], MOCK_SIGNATURE);
+                        signature_seen = true;
+                    }
+                    Some("text_delta") => {
+                        assert!(signature_seen);
+                        text_started = true;
+                        text.push_str(value["delta"]["text"].as_str().unwrap());
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+
+        assert_eq!(thinking_start_index, Some(0));
+        assert_eq!(text_start_index, Some(1));
+        assert!(signature_seen);
+        assert_eq!(thinking, "think");
+        assert_eq!(text, "answer");
     }
 }

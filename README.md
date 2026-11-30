@@ -63,15 +63,27 @@ LLM Mock 是一个基于 Rust + Salvo + Turso 的 LLM 模拟测试工具.
 | `tool_calls` | JSON 数组, 如 `[{"name":"memory_search","arguments":{"query":"x"}}]` |
 | `stop_kind` | 中立值 `stop` / `tool_calls` / `length`, 渲染时再翻译成各协议字段 |
 
+## Example
+
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/rules -H 'content-type: application/json' -d '{
-  "name": "回忆场景",
+  "name": "测试",
   "priority": 10,
-  "protocol": "any",
-  "model_pattern": "claude-*",
-  "user_contains": "我的猫",
-  "response_text": "你有一只叫橘子的猫.",
-  "tool_calls": [{"name": "memory_search", "arguments": {"query": "猫"}}],
+  "protocol": "openai",
+  "model_pattern": "GPT-*",
+  "user_contains": "你是什么",
+  "response_text": "我是 LLM Mock 模拟的 GPT 系列模型",
+  "tool_calls": [{"name": "memory_search", "arguments": {"query": "模型"}}],
   "stop_kind": "tool_calls"
+}'
+
+curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/json" -d '{
+  "model": "GPT-10",
+  "messages": [
+    {"role": "user", "content": "你是什么模型"}
+  ],
+  "thinking": {"type": "enabled"},
+  "reasoning_effort": "high",
+  "stream": false
 }'
 ```

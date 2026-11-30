@@ -92,11 +92,15 @@
             <input id="f-user-contains" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
           </label>
           <label class="col-span-2 text-xs text-slate-400">
+            思考内容 (可选)
+            <textarea id="f-reasoning-text" rows="3" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 font-mono text-sm"></textarea>
+          </label>
+          <label class="col-span-2 text-xs text-slate-400">
             回复文本
             <textarea id="f-response-text" rows="3" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 font-mono text-sm"></textarea>
           </label>
           <label class="col-span-2 text-xs text-slate-400">
-            工具调用 (JSON 数组, 可留空)
+            工具调用 (可选, JSON 数组)
             <textarea id="f-tool-calls" rows="4" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 font-mono text-xs">[]</textarea>
           </label>
           <label class="col-span-2 flex items-center gap-2 text-xs text-slate-400">

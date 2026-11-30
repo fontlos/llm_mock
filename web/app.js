@@ -162,6 +162,7 @@ function openEditor(rule) {
   $("f-priority").value = rule ? rule.priority : 0;
   $("f-user-contains").value = rule ? rule.user_contains : "";
   $("f-response-text").value = rule ? rule.response_text : "";
+  $("f-reasoning-text").value = rule ? rule.reasoning_text : "";
   $("f-tool-calls").value = JSON.stringify(rule ? rule.tool_calls : [], null, 2);
   $("f-enabled").checked = rule ? rule.enabled : true;
   $("editor").classList.remove("hidden");
@@ -189,6 +190,7 @@ function readForm() {
     model_pattern: $("f-model-pattern").value.trim() || "*",
     user_contains: $("f-user-contains").value,
     response_text: $("f-response-text").value,
+    reasoning_text: $("f-reasoning-text").value,
     tool_calls: toolCalls,
     stop_kind: $("f-stop-kind").value,
   };

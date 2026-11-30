@@ -16,6 +16,49 @@ pub struct Db {
     conn: Mutex<Connection>,
 }
 
+/// 按 meta.schema_version 逐条执行未应用的迁移
+async fn migrate(conn: &Connection) -> Result<()> {
+    conn.execute_batch(migrations::META_TABLE).await?;
+    let current = schema_version(conn).await?;
+    if current > migrations::SCHEMA_VERSION {
+        return Err(AppError::db(format!(
+            "数据库 schema 版本 {current} 高于程序支持的 {}",
+            migrations::SCHEMA_VERSION
+        )));
+    }
+
+    for migration in migrations::MIGRATIONS {
+        if migration.version <= current {
+            continue;
+        }
+        // 版本号与迁移语句在同一事务里提交, 避免执行成功但版本没更新导致重复 ALTER
+        let sql = format!(
+            "BEGIN;\n{}\nINSERT INTO meta (key, value) VALUES ('schema_version', '{}') \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value;\nCOMMIT;",
+            migration.sql, migration.version
+        );
+        conn.execute_batch(&sql).await?;
+        tracing::info!("Applied migration {}", migration.version);
+    }
+    Ok(())
+}
+
+/// 读取当前 schema 版本, 空库视为 0
+async fn schema_version(conn: &Connection) -> Result<i64> {
+    let mut rows = conn
+        .query(
+            "SELECT value FROM meta WHERE key = 'schema_version'",
+            turso::params![],
+        )
+        .await?;
+    let Some(row) = rows.next().await? else {
+        return Ok(0);
+    };
+    let raw: String = row.get(0)?;
+    raw.parse::<i64>()
+        .map_err(|err| AppError::db(format!("无法解析 schema_version: {err}")))
+}
+
 impl Db {
     /// 打开或创建数据库并执行迁移
     pub async fn open(path: &str) -> Result<Self> {
@@ -29,13 +72,7 @@ impl Db {
 
         let database = Builder::new_local(path).build().await?;
         let conn = database.connect()?;
-        conn.execute_batch(migrations::ALL).await?;
-        conn.execute(
-            "INSERT INTO meta (key, value) VALUES (?, ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            turso::params!["schema_version", migrations::SCHEMA_VERSION.to_string()],
-        )
-        .await?;
+        migrate(&conn).await?;
 
         tracing::info!("Database ready: {path}");
         Ok(Self {

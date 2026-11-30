@@ -23,6 +23,8 @@ pub struct Rule {
     pub user_contains: String,
     /// 响应文本
     pub response_text: String,
+    /// 思考内容, 空串表示不输出
+    pub reasoning_text: String,
     /// 工具调用, JSON 数组
     pub tool_calls: Vec<ToolCallSpec>,
     /// 协议无关的停止条件, 渲染为对应协议的具体原因
@@ -58,6 +60,8 @@ pub struct RuleInput {
     #[serde(default)]
     pub response_text: String,
     #[serde(default)]
+    pub reasoning_text: String,
+    #[serde(default)]
     pub tool_calls: Vec<ToolCallSpec>,
     #[serde(default = "default_stop_kind")]
     pub stop_kind: String,
@@ -73,6 +77,7 @@ pub struct RulePatch {
     pub model_pattern: Option<String>,
     pub user_contains: Option<String>,
     pub response_text: Option<String>,
+    pub reasoning_text: Option<String>,
     pub tool_calls: Option<Vec<ToolCallSpec>>,
     pub stop_kind: Option<String>,
 }
@@ -137,6 +142,7 @@ impl RulePatch {
             model_pattern: pick(&self.model_pattern, &rule.model_pattern),
             user_contains: pick(&self.user_contains, &rule.user_contains),
             response_text: pick(&self.response_text, &rule.response_text),
+            reasoning_text: pick(&self.reasoning_text, &rule.reasoning_text),
             tool_calls: pick(&self.tool_calls, &rule.tool_calls),
             stop_kind: pick(&self.stop_kind, &rule.stop_kind),
         }

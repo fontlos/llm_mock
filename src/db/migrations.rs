@@ -1,15 +1,27 @@
-//! 建表语句. 只增不改: 新改动追加到 ALL 末尾并提升 SCHEMA_VERSION
+//! 迁移列表. 只增不改: 新改动追加到 MIGRATIONS 末尾并提升 SCHEMA_VERSION
 
-/// 当前 schema 版本, 写入 meta 表
-pub const SCHEMA_VERSION: i64 = 1;
+/// 一条按版本执行的迁移
+pub struct Migration {
+    pub version: i64,
+    pub sql: &'static str,
+}
 
-/// 迁移语句
-pub const ALL: &str = r#"
+/// meta 表是迁移基础设施, 每次启动先确保存在
+pub const META_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+"#;
 
+/// 当前 schema 版本
+pub const SCHEMA_VERSION: i64 = 2;
+
+/// 迁移语句, version 必须严格递增
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: r#"
 CREATE TABLE IF NOT EXISTS rules (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     name          TEXT    NOT NULL,
@@ -26,4 +38,25 @@ CREATE TABLE IF NOT EXISTS rules (
 );
 
 CREATE INDEX IF NOT EXISTS idx_rules_enabled ON rules (enabled, priority DESC);
-"#;
+"#,
+    },
+    Migration {
+        version: 2,
+        sql: r#"
+ALTER TABLE rules ADD COLUMN reasoning_text TEXT NOT NULL DEFAULT '';
+"#,
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_version_matches_last_migration() {
+        assert_eq!(
+            MIGRATIONS.last().map(|item| item.version),
+            Some(SCHEMA_VERSION)
+        );
+    }
+}

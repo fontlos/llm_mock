@@ -9,6 +9,8 @@ pub enum AppError {
     BadRequest(String),
     /// 资源不存在, 404
     NotFound(String),
+    /// 请求体超过上限, 413
+    PayloadTooLarge(String),
     /// 数据库或内部错误, 500
     Db(String),
 }
@@ -24,6 +26,10 @@ impl AppError {
         Self::NotFound(message.into())
     }
 
+    pub fn payload_too_large(message: impl Into<String>) -> Self {
+        Self::PayloadTooLarge(message.into())
+    }
+
     pub fn db(message: impl Into<String>) -> Self {
         Self::Db(message.into())
     }
@@ -33,13 +39,17 @@ impl AppError {
         match self {
             Self::BadRequest(_) => 400,
             Self::NotFound(_) => 404,
+            Self::PayloadTooLarge(_) => 413,
             Self::Db(_) => 500,
         }
     }
 
     pub fn message(&self) -> &str {
         match self {
-            Self::BadRequest(message) | Self::NotFound(message) | Self::Db(message) => message,
+            Self::BadRequest(message)
+            | Self::NotFound(message)
+            | Self::PayloadTooLarge(message)
+            | Self::Db(message) => message,
         }
     }
 }

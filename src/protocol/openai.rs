@@ -420,4 +420,93 @@ mod tests {
         assert!(reasoning_chunks > 1);
         assert!(content_chunks > 1);
     }
+
+    #[test]
+    fn reasoning_precedes_tool_calls() {
+        let call = ToolCall {
+            id: "call_mock_0".to_string(),
+            name: "search".to_string(),
+            arguments: json!({"query": "rust mock"}),
+        };
+        let output = ChatOutput {
+            text: String::new(),
+            reasoning: "think".to_string(),
+            tool_calls: vec![call],
+            stop_kind: StopKind::ToolCalls,
+            prompt_tokens: 1,
+            completion_tokens: 2,
+        };
+        let input = ChatInput {
+            model: "test-model".to_string(),
+            ..Default::default()
+        };
+
+        let rendered = render(&input, &output);
+        assert_eq!(
+            rendered["choices"][0]["message"]["reasoning_content"],
+            "think"
+        );
+        assert_eq!(
+            rendered["choices"][0]["message"]["tool_calls"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let events = render_stream(&input, &output, 2);
+        let mut reasoning_chunks = 0;
+        let mut tool_seen = false;
+        for event in &events {
+            let Some(value) = chunk_event_data(event) else {
+                continue;
+            };
+            let delta = &value["choices"][0]["delta"];
+            if delta.get("reasoning_content").is_some() {
+                assert!(!tool_seen, "reasoning chunk after tool call");
+                reasoning_chunks += 1;
+            }
+            if let Some(calls) = delta["tool_calls"].as_array() {
+                assert!(reasoning_chunks > 0);
+                assert_eq!(calls[0]["index"], 0);
+                tool_seen = true;
+            }
+        }
+
+        assert!(reasoning_chunks > 1);
+        assert!(tool_seen);
+    }
+
+    #[test]
+    fn empty_reasoning_is_omitted() {
+        let output = ChatOutput {
+            text: "answer".to_string(),
+            reasoning: String::new(),
+            tool_calls: Vec::new(),
+            stop_kind: StopKind::Stop,
+            prompt_tokens: 1,
+            completion_tokens: 1,
+        };
+        let input = ChatInput {
+            model: "test-model".to_string(),
+            ..Default::default()
+        };
+
+        let rendered = render(&input, &output);
+        assert!(
+            rendered["choices"][0]["message"]
+                .get("reasoning_content")
+                .is_none()
+        );
+        for event in render_stream(&input, &output, 2) {
+            let Some(value) = chunk_event_data(&event) else {
+                continue;
+            };
+            assert!(
+                value["choices"][0]["delta"]
+                    .get("reasoning_content")
+                    .is_none()
+            );
+        }
+    }
 }

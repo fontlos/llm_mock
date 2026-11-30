@@ -277,6 +277,7 @@ pub fn render_error(res: &mut Response, err: &AppError) {
     let error_type = match err {
         AppError::BadRequest(_) => "invalid_request_error",
         AppError::NotFound(_) => "not_found_error",
+        AppError::PayloadTooLarge(_) => "request_too_large",
         AppError::Db(_) => "api_error",
     };
     let error = json!({

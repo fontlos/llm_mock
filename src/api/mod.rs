@@ -5,6 +5,7 @@ pub mod anthropic;
 pub mod health;
 pub mod openai;
 
+use salvo::http::ParseError;
 use salvo::http::StatusCode;
 use salvo::http::body::ResBody;
 use salvo::http::request::SecureMaxSize;
@@ -78,10 +79,10 @@ pub fn stream_body(res: &mut Response, events: Vec<String>, interval: Duration) 
 
 /// 读取并解析 JSON 请求体
 pub async fn parse_body<T: DeserializeOwned>(req: &mut Request) -> Result<T> {
-    let bytes = req
-        .payload()
-        .await
-        .map_err(|err| AppError::bad_request(format!("读取请求体失败: {err}")))?;
+    let bytes = req.payload().await.map_err(|err| match err {
+        ParseError::PayloadTooLarge => AppError::payload_too_large("请求体超过上限"),
+        other => AppError::bad_request(format!("读取请求体失败: {other}")),
+    })?;
     serde_json::from_slice(bytes)
         .map_err(|err| AppError::bad_request(format!("请求体解析失败: {err}")))
 }

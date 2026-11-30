@@ -311,6 +311,7 @@ mod tests {
         let arguments = call.arguments.to_string();
         let output = ChatOutput {
             text: String::new(),
+            reasoning: String::new(),
             tool_calls: vec![call],
             stop_kind: StopKind::ToolCalls,
             prompt_tokens: 3,

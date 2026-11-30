@@ -73,6 +73,8 @@ pub struct ToolCall {
 #[derive(Debug, Clone)]
 pub struct ChatOutput {
     pub text: String,
+    /// 思考内容, 空串表示不输出
+    pub reasoning: String,
     pub tool_calls: Vec<ToolCall>,
     pub stop_kind: StopKind,
     pub prompt_tokens: usize,

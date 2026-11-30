@@ -48,9 +48,13 @@ pub fn rule_to_output(rule: Option<&Rule>, input: &ChatInput) -> ChatOutput {
                 })
                 .collect::<Vec<_>>();
             let stop_kind = StopKind::parse(&rule.stop_kind);
+            let reasoning = rule.reasoning_text.clone();
+            let completion_tokens = ChatOutput::estimate_tokens(&rule.response_text)
+                + ChatOutput::estimate_tokens(&reasoning);
             ChatOutput {
                 text: rule.response_text.clone(),
-                completion_tokens: ChatOutput::estimate_tokens(&rule.response_text),
+                reasoning,
+                completion_tokens,
                 tool_calls,
                 stop_kind,
                 prompt_tokens,
@@ -65,6 +69,7 @@ pub fn rule_to_output(rule: Option<&Rule>, input: &ChatInput) -> ChatOutput {
             ChatOutput {
                 completion_tokens: ChatOutput::estimate_tokens(&text),
                 text,
+                reasoning: String::new(),
                 tool_calls: Vec::new(),
                 stop_kind: StopKind::Stop,
                 prompt_tokens,

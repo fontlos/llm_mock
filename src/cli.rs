@@ -21,6 +21,9 @@ pub struct Args {
     /// 流式事件之间的间隔 (毫秒), 0 表示不等待
     #[arg(long = "stream-interval", default_value_t = 20)]
     pub stream_interval: u64,
+    /// 请求体大小上限 (字节)
+    #[arg(long = "max-body-size", default_value_t = crate::api::DEFAULT_MAX_BODY_SIZE)]
+    pub max_body_size: usize,
 }
 
 /// 解析进程参数

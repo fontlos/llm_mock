@@ -34,5 +34,7 @@ async fn main() {
     let addr = format!("{}:{}", args.address, args.port);
     let acceptor = TcpListener::new(addr.clone()).bind().await;
     tracing::info!("LLM Mock API and Dashboard: http://{addr}");
-    Server::new(acceptor).serve(api::router()).await;
+    Server::new(acceptor)
+        .serve(api::router(args.max_body_size))
+        .await;
 }

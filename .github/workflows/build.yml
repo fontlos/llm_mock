@@ -1,6 +1,7 @@
 name: Build and Release
 
 on:
+  pull_request:
   push:
     branches: [main]
     tags: ['v*.*.*']
@@ -24,10 +25,25 @@ env:
 jobs:
   check:
     name: Check
+    outputs:
+      nightly: ${{ steps.marker.outputs.nightly }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+      - name: Detect nightly marker
+        id: marker
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          # Nightly 构建标签放在 head commit 的 subject 末尾, 如 feat(scope): xxx [nightly]
+          # 只看 head commit; 多提交直接 push 时标记放最后一个 commit; 匹配任意以 [nightly] 结尾的行, 兼容 merge commit 中的 PR 标题
+          if printf '%s\n' "${COMMIT_MESSAGE:-}" | grep -E '\[nightly\][[:space:]]*$' >/dev/null; then
+            echo "nightly=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "nightly=false" >> "${GITHUB_OUTPUT}"
+          fi
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
@@ -44,8 +60,11 @@ jobs:
 
   build:
     name: Build (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || (github.event_name == 'push' && needs.check.outputs.nightly == 'true')
     needs: check
     runs-on: ${{ matrix.os }}
+    env:
+      ARCHIVE_NAME: ""
     strategy:
       fail-fast: false
       matrix:
@@ -107,7 +126,7 @@ jobs:
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             kind="version"
             tag="${GITHUB_REF_NAME}"
-            title="Build-${tag}"
+            title="LLM Mock Build-${tag}"
             prerelease="false"
             cargo_version="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
             if [[ "v${cargo_version}" != "${tag}" ]]; then
@@ -120,19 +139,12 @@ jobs:
             trigger="版本 tag"
           else
             kind="nightly"
-            stamp="$(date -u +%Y.%m.%d)"
-            sha="$(git rev-parse --short=7 HEAD)"
-            tag="nightly-${stamp}-${sha}"
-            title="Nightly-${stamp}-${sha}"
+            tag="nightly"
+            title="LLM Mock Nightly Build"
             prerelease="true"
-            base_tag="$(git describe --tags --abbrev=0 --match 'nightly-*' HEAD 2>/dev/null || true)"
+            base_tag="$(git describe --tags --abbrev=0 --match 'nightly' HEAD 2>/dev/null || true)"
             range="${base_tag:+${base_tag}..}HEAD"
             baseline="对比基线: ${base_tag:-无 (首次构建)}"
-            if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-              trigger="手动触发"
-            else
-              trigger="合入 main"
-            fi
           fi
 
           total="$(git rev-list --no-merges --count "${range}")"
@@ -145,7 +157,7 @@ jobs:
 
           # 仓库没有 CHANGELOG, 发布说明直接列出本次构建包含的提交
           {
-            echo "- 构建类型: ${kind} (${trigger})"
+            echo "- 构建类型: ${kind}"
             echo "- 引用: ${GITHUB_REF_NAME}"
             echo "- 提交: ${GITHUB_SHA}"
             echo "- 构建时间 (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -165,6 +177,20 @@ jobs:
             cat release_body.md
             echo "RELEASE_BODY_EOF"
           } >> "${GITHUB_OUTPUT}"
+      - name: Move nightly tag
+        if: steps.meta.outputs.kind == 'nightly'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 已有 nightly 必须是当前提交的祖先, 防止历史回退导致 tag 倒退
+          if git rev-parse -q --verify refs/tags/nightly >/dev/null; then
+            if ! git merge-base --is-ancestor refs/tags/nightly "${GITHUB_SHA}"; then
+              echo "::error::nightly tag 指向的提交不是当前提交的祖先, 拒绝回滚"
+              exit 1
+            fi
+          fi
+          git tag -f nightly "${GITHUB_SHA}"
+          git push --force origin refs/tags/nightly
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:

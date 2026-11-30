@@ -8,10 +8,10 @@ use crate::error::{AppError, Result};
 
 /// 查询列顺序, 必须与 row_to_rule 一致
 const COLUMNS: &str = "id, name, enabled, priority, protocol, model_pattern, user_contains, \
-response_text, tool_calls, stop_kind, created_at, updated_at";
+response_text, reasoning_text, tool_calls, stop_kind, created_at, updated_at";
 
 fn row_to_rule(row: &Row) -> Result<Rule> {
-    let tool_calls_raw = row.get::<String>(8)?;
+    let tool_calls_raw = row.get::<String>(9)?;
     let tool_calls =
         serde_json::from_str::<Vec<ToolCallSpec>>(&tool_calls_raw).unwrap_or_else(|err| {
             tracing::warn!("规则 tool_calls 解析失败, 按空处理: {err}");
@@ -27,10 +27,11 @@ fn row_to_rule(row: &Row) -> Result<Rule> {
         model_pattern: row.get(5)?,
         user_contains: row.get(6)?,
         response_text: row.get(7)?,
+        reasoning_text: row.get(8)?,
         tool_calls,
-        stop_kind: row.get(9)?,
-        created_at: row.get(10)?,
-        updated_at: row.get(11)?,
+        stop_kind: row.get(10)?,
+        created_at: row.get(11)?,
+        updated_at: row.get(12)?,
     })
 }
 
@@ -91,8 +92,8 @@ pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
 
     conn.execute(
         "INSERT INTO rules (name, enabled, priority, protocol, model_pattern, user_contains, \
-        response_text, tool_calls, stop_kind, created_at, updated_at) \
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        response_text, reasoning_text, tool_calls, stop_kind, created_at, updated_at) \
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         turso::params![
             input.name.trim(),
             i64::from(input.enabled),
@@ -101,6 +102,7 @@ pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
             input.model_pattern.trim(),
             input.user_contains.as_str(),
             input.response_text.as_str(),
+            input.reasoning_text.as_str(),
             input.tool_calls_json(),
             input.stop_kind.as_str(),
             now,
@@ -127,8 +129,8 @@ pub async fn update(db: &Db, id: i64, input: &RuleInput) -> Result<Rule> {
     let changed = conn
         .execute(
             "UPDATE rules SET name = ?, enabled = ?, priority = ?, protocol = ?, \
-            model_pattern = ?, user_contains = ?, response_text = ?, tool_calls = ?, \
-            stop_kind = ?, updated_at = ? WHERE id = ?",
+            model_pattern = ?, user_contains = ?, response_text = ?, reasoning_text = ?, \
+            tool_calls = ?, stop_kind = ?, updated_at = ? WHERE id = ?",
             turso::params![
                 input.name.trim(),
                 i64::from(input.enabled),
@@ -137,6 +139,7 @@ pub async fn update(db: &Db, id: i64, input: &RuleInput) -> Result<Rule> {
                 input.model_pattern.trim(),
                 input.user_contains.as_str(),
                 input.response_text.as_str(),
+                input.reasoning_text.as_str(),
                 input.tool_calls_json(),
                 input.stop_kind.as_str(),
                 now,

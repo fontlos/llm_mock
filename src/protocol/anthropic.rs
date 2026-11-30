@@ -457,4 +457,86 @@ mod tests {
         assert_eq!(thinking, "think");
         assert_eq!(text, "answer");
     }
+
+    #[test]
+    fn thinking_precedes_tool_use() {
+        let call = ToolCall {
+            id: "call_mock_0".to_string(),
+            name: "search".to_string(),
+            arguments: json!({"query": "rust mock"}),
+        };
+        let output = ChatOutput {
+            text: String::new(),
+            reasoning: "think".to_string(),
+            tool_calls: vec![call],
+            stop_kind: StopKind::ToolCalls,
+            prompt_tokens: 1,
+            completion_tokens: 2,
+        };
+        let input = ChatInput {
+            model: "claude-test".to_string(),
+            ..Default::default()
+        };
+
+        let rendered = render(&input, &output);
+        assert_eq!(rendered["content"].as_array().unwrap().len(), 2);
+        assert_eq!(rendered["content"][0]["type"], "thinking");
+        assert_eq!(rendered["content"][1]["type"], "tool_use");
+
+        let events = render_stream(&input, &output, 2);
+        let mut starts = Vec::new();
+        let mut thinking_seen = false;
+        let mut tool_delta_seen = false;
+        for event in &events {
+            let value = event_data(event);
+            match value["type"].as_str().unwrap_or_default() {
+                "content_block_start" => {
+                    starts.push((
+                        value["content_block"]["type"].as_str().unwrap().to_string(),
+                        value["index"].as_i64().unwrap(),
+                    ));
+                }
+                "content_block_delta" => match value["delta"]["type"].as_str() {
+                    Some("thinking_delta") => thinking_seen = true,
+                    Some("input_json_delta") => {
+                        assert!(thinking_seen);
+                        tool_delta_seen = true;
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+
+        assert_eq!(
+            starts,
+            vec![("thinking".to_string(), 0), ("tool_use".to_string(), 1)]
+        );
+        assert!(tool_delta_seen);
+    }
+
+    #[test]
+    fn empty_reasoning_is_omitted() {
+        let output = ChatOutput {
+            text: "answer".to_string(),
+            reasoning: String::new(),
+            tool_calls: Vec::new(),
+            stop_kind: StopKind::Stop,
+            prompt_tokens: 1,
+            completion_tokens: 1,
+        };
+        let input = ChatInput {
+            model: "claude-test".to_string(),
+            ..Default::default()
+        };
+
+        let rendered = render(&input, &output);
+        assert_eq!(rendered["content"][0]["type"], "text");
+        for event in render_stream(&input, &output, 2) {
+            let value = event_data(&event);
+            assert_ne!(value["content_block"]["type"], "thinking");
+            assert_ne!(value["delta"]["type"], "thinking_delta");
+            assert_ne!(value["delta"]["type"], "signature_delta");
+        }
+    }
 }

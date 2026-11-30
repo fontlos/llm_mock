@@ -174,6 +174,15 @@ pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
         Value::String(output.text.clone())
     };
 
+    let mut message = json!({
+        "role": "assistant",
+        "content": content,
+        "tool_calls": tool_calls_value(output),
+    });
+    if !output.reasoning.is_empty() {
+        message["reasoning_content"] = Value::String(output.reasoning.clone());
+    }
+
     json!({
         "id": message_id(output.prompt_tokens, output.completion_tokens),
         "object": "chat.completion",
@@ -181,11 +190,7 @@ pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
         "model": input.model,
         "choices": [{
             "index": 0,
-            "message": {
-                "role": "assistant",
-                "content": content,
-                "tool_calls": tool_calls_value(output),
-            },
+            "message": message,
             "finish_reason": stop_reason(output.stop_kind),
         }],
         "usage": {
@@ -211,6 +216,16 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
         "model": input.model,
         "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}],
     })));
+
+    for piece in split_text(&output.reasoning, chunk_size) {
+        events.push(sse_event(&json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": input.model,
+            "choices": [{"index": 0, "delta": {"reasoning_content": piece}, "finish_reason": null}],
+        })));
+    }
 
     for piece in split_text(&output.text, chunk_size) {
         events.push(sse_event(&json!({
@@ -316,6 +331,7 @@ mod tests {
         let arguments = call.arguments.to_string();
         let output = ChatOutput {
             text: String::new(),
+            reasoning: String::new(),
             tool_calls: vec![call],
             stop_kind: StopKind::ToolCalls,
             prompt_tokens: 2,
@@ -355,5 +371,53 @@ mod tests {
         assert!(first_delta_seen);
         assert!(argument_chunks > 1);
         assert_eq!(joined, arguments);
+    }
+
+    #[test]
+    fn reasoning_precedes_content() {
+        let output = ChatOutput {
+            text: "answer".to_string(),
+            reasoning: "think".to_string(),
+            tool_calls: Vec::new(),
+            stop_kind: StopKind::Stop,
+            prompt_tokens: 1,
+            completion_tokens: 2,
+        };
+        let input = ChatInput {
+            model: "test-model".to_string(),
+            ..Default::default()
+        };
+
+        let rendered = render(&input, &output);
+        assert_eq!(
+            rendered["choices"][0]["message"]["reasoning_content"],
+            "think"
+        );
+        assert_eq!(rendered["choices"][0]["message"]["content"], "answer");
+
+        let events = render_stream(&input, &output, 2);
+        let mut reasoning_chunks = 0;
+        let mut content_chunks = 0;
+        let mut seen_content = false;
+        for event in &events {
+            let Some(value) = chunk_event_data(event) else {
+                continue;
+            };
+            let delta = &value["choices"][0]["delta"];
+            if let Some(piece) = delta["reasoning_content"].as_str() {
+                assert!(!seen_content, "reasoning chunk after content");
+                assert!(!piece.is_empty());
+                reasoning_chunks += 1;
+            }
+            if let Some(piece) = delta["content"].as_str()
+                && !piece.is_empty()
+            {
+                seen_content = true;
+                content_chunks += 1;
+            }
+        }
+
+        assert!(reasoning_chunks > 1);
+        assert!(content_chunks > 1);
     }
 }

@@ -27,7 +27,7 @@ async fn main() {
 
     state::init(state::AppState::new(
         database,
-        args.stream_chunk_size,
+        args.stream_chunk,
         args.stream_interval,
     ));
 
@@ -35,6 +35,6 @@ async fn main() {
     let acceptor = TcpListener::new(addr.clone()).bind().await;
     tracing::info!("LLM Mock API and Dashboard: http://{addr}");
     Server::new(acceptor)
-        .serve(api::router(args.max_body_size))
+        .serve(api::router(args.max_body))
         .await;
 }

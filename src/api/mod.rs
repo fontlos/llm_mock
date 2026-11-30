@@ -20,13 +20,10 @@ use crate::error::{AppError, Result};
 use crate::state::{self, AppState};
 use crate::web;
 
-/// 请求体默认上限, 8 MiB
-pub const DEFAULT_MAX_BODY_SIZE: usize = 8 * 1024 * 1024;
-
 /// 路由
-pub fn router(max_body_size: usize) -> Router {
+pub fn router(max_body: usize) -> Router {
     Router::new()
-        .hoop(SecureMaxSize::new(max_body_size))
+        .hoop(SecureMaxSize::new(max_body))
         .push(Router::with_path("api/health").get(health::health))
         .push(
             Router::with_path("api/rules")
@@ -80,7 +77,7 @@ pub fn stream_body(res: &mut Response, events: Vec<String>, interval: Duration) 
 /// 读取并解析 JSON 请求体
 pub async fn parse_body<T: DeserializeOwned>(req: &mut Request) -> Result<T> {
     let bytes = req.payload().await.map_err(|err| match err {
-        ParseError::PayloadTooLarge => AppError::payload_too_large("请求体超过上限"),
+        ParseError::PayloadTooLarge => AppError::payload("请求体超过上限"),
         other => AppError::bad_request(format!("读取请求体失败: {other}")),
     })?;
     serde_json::from_slice(bytes)

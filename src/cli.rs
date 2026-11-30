@@ -2,6 +2,9 @@
 
 use clap::Parser;
 
+/// 请求体默认上限, 8 MiB
+pub const DEFAULT_MAX_BODY_SIZE: usize = 8 * 1024 * 1024;
+
 /// 命令行参数
 #[derive(Debug, Clone, Parser)]
 #[command(name = "llm_mock", version, about = "LLM Mock: LLM 测试服务")]
@@ -17,13 +20,13 @@ pub struct Args {
     pub db: String,
     /// 流式文本每块的字符数
     #[arg(long = "stream-chunk-size", default_value_t = 8)]
-    pub stream_chunk_size: usize,
+    pub stream_chunk: usize,
     /// 流式事件之间的间隔 (毫秒), 0 表示不等待
     #[arg(long = "stream-interval", default_value_t = 20)]
     pub stream_interval: u64,
     /// 请求体大小上限 (字节)
-    #[arg(long = "max-body-size", default_value_t = crate::api::DEFAULT_MAX_BODY_SIZE)]
-    pub max_body_size: usize,
+    #[arg(long = "max-body-size", default_value_t = DEFAULT_MAX_BODY_SIZE)]
+    pub max_body: usize,
 }
 
 /// 解析进程参数

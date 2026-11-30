@@ -277,7 +277,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
 pub fn render_error(res: &mut Response, err: &AppError) {
     let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let error_type = match err {
-        AppError::BadRequest(_) | AppError::PayloadTooLarge(_) => "invalid_request_error",
+        AppError::BadRequest(_) | AppError::Payload(_) => "invalid_request_error",
         AppError::NotFound(_) => "not_found_error",
         AppError::Db(_) => "server_error",
     };

@@ -34,7 +34,7 @@ async fn migrate(conn: &Connection) -> Result<()> {
         // 版本号与迁移语句在同一事务里提交, 避免执行成功但版本没更新导致重复 ALTER
         let sql = format!(
             "BEGIN;\n{}\nINSERT INTO meta (key, value) VALUES ('schema_version', '{}') \
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value;\nCOMMIT;",
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value;\nCOMMIT;",
             migration.sql, migration.version
         );
         conn.execute_batch(&sql).await?;

@@ -6,7 +6,7 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-/// meta 表是迁移基础设施, 每次启动先确保存在
+/// meta 表是迁移基础, 每次启动先确保存在
 pub const META_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS meta (
 /// 当前 schema 版本
 pub const SCHEMA_VERSION: i64 = 2;
 
-/// 迁移语句, version 必须严格递增
+/// 迁移 version 必须严格递增
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,

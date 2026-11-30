@@ -60,8 +60,11 @@ LLM Mock 是一个基于 Rust + Salvo + Turso 的 LLM 模拟测试工具.
 | `model_pattern` | glob (只支持 `*` 与 `?`, 大小写不敏感), 匹配请求里的 `model` |
 | `user_contains` | 非空时, 任意一条消息的文本要包含该子串 |
 | `response_text` | 返回的正文 |
+| `reasoning_text` | 思考内容, 空串表示不输出; OpenAI 渲染为 `reasoning_content`, Anthropic 渲染为 `thinking` 块 |
 | `tool_calls` | JSON 数组, 如 `[{"name":"memory_search","arguments":{"query":"x"}}]` |
 | `stop_kind` | 中立值 `stop` / `tool_calls` / `length`, 渲染时再翻译成各协议字段 |
+
+> 注意, 当前 Agent 框架执行 `tool_calls` 后会发起下一次调用, 重复命中同一条规则, 造成无限循环
 
 ## Example
 
@@ -72,6 +75,7 @@ curl -s -X POST http://127.0.0.1:8000/api/rules -H 'content-type: application/js
   "protocol": "openai",
   "model_pattern": "GPT-*",
   "user_contains": "你是什么",
+  "reasoning_text": "用户可能想知道我是什么模型",
   "response_text": "我是 LLM Mock 模拟的 GPT 系列模型",
   "tool_calls": [{"name": "memory_search", "arguments": {"query": "模型"}}],
   "stop_kind": "tool_calls"

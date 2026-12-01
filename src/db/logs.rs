@@ -86,7 +86,7 @@ pub async fn clear(db: &Db) -> Result<i64> {
     Ok(changed as i64)
 }
 
-/// 分页参数校验, 统一在这里兜底, 避免越界查询
+/// 分页参数校验, 避免越界查询
 pub fn page(limit: Option<i64>, offset: Option<i64>) -> (i64, i64) {
     let limit = limit.unwrap_or(50).clamp(1, 200);
     let offset = offset.unwrap_or(0).max(0);

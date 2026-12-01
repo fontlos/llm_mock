@@ -41,3 +41,18 @@ textarea:focus {
   background: rgba(148, 163, 184, 0.15);
   color: #94a3b8;
 }
+
+.log-summary,
+.log-response {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-summary {
+  max-width: 18rem;
+}
+
+.log-response {
+  max-width: 22rem;
+}

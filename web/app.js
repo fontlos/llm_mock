@@ -3,6 +3,10 @@ const $ = (id) => document.getElementById(id);
 const state = {
   rules: [],
   health: null,
+  logs: [],
+  logTotal: 0,
+  logLimit: 20,
+  logOffset: 0,
 };
 
 function showError(message) {
@@ -137,6 +141,135 @@ function renderRules() {
   }
 }
 
+function formatTime(seconds) {
+  const date = new Date(Number(seconds) * 1000);
+  if (Number.isNaN(date.getTime())) {
+    return "-";
+  }
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function parseSummary(raw) {
+  if (!raw) {
+    return null;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    return null;
+  }
+}
+
+function requestSummary(raw) {
+  if (!raw) {
+    return "-";
+  }
+  const summary = parseSummary(raw);
+  if (!summary) {
+    return raw;
+  }
+  const last = summary.last_role
+    ? summary.last_role + ": " + (summary.last_text || "")
+    : "";
+  return (
+    (summary.messages ?? 0) +
+    " 条 / 工具 " +
+    (summary.tools ?? 0) +
+    (last ? " / " + last : "")
+  );
+}
+
+function responseSummary(raw) {
+  if (!raw) {
+    return "-";
+  }
+  const summary = parseSummary(raw);
+  if (!summary) {
+    return raw;
+  }
+  const tools =
+    Array.isArray(summary.tool_calls) && summary.tool_calls.length > 0
+      ? " / 工具 " + summary.tool_calls.join(", ")
+      : "";
+  const reasoning = summary.reasoning ? " / 含思考" : "";
+  return (summary.text || "") + reasoning + tools + " / " + (summary.stop || "");
+}
+
+function statusClass(status) {
+  if (status >= 400) {
+    return "text-rose-300";
+  }
+  if (status >= 300) {
+    return "text-amber-300";
+  }
+  return "text-emerald-300";
+}
+
+function logCell(value, className) {
+  const td = document.createElement("td");
+  td.className = className;
+  td.textContent = value;
+  td.title = value;
+  return td;
+}
+
+async function loadLogs() {
+  const body = await api(
+    "/api/logs?limit=" + state.logLimit + "&offset=" + state.logOffset,
+  );
+  state.logs = body.logs || [];
+  state.logTotal = body.total || 0;
+  renderLogs();
+}
+
+function renderLogs() {
+  const tbody = $("logs-body");
+  tbody.innerHTML = "";
+  $("logs-empty").classList.toggle("hidden", state.logs.length > 0);
+
+  const start = state.logTotal === 0 ? 0 : state.logOffset + 1;
+  const end = Math.min(state.logOffset + state.logs.length, state.logTotal);
+  $("log-range").textContent = start + "-" + end + " / " + state.logTotal;
+  $("btn-log-prev").disabled = state.logOffset <= 0;
+  $("btn-log-next").disabled =
+    state.logOffset + state.logLimit >= state.logTotal;
+
+  for (const log of state.logs) {
+    const tr = document.createElement("tr");
+    tr.className = "hover:bg-slate-900/60";
+    const rule = log.rule_id
+      ? "#" + log.rule_id + " " + (log.rule_name || "")
+      : "未命中";
+    const cells = [
+      [formatTime(log.created_at), "whitespace-nowrap px-3 py-2 text-xs text-slate-500"],
+      [log.protocol, "px-3 py-2 text-slate-400"],
+      [log.model || "-", "px-3 py-2 font-mono text-xs text-slate-400"],
+      [rule, "px-3 py-2 text-slate-400"],
+      [String(log.status), "px-3 py-2 font-mono text-xs " + statusClass(log.status)],
+      [log.duration_ms + " ms", "whitespace-nowrap px-3 py-2 text-xs text-slate-400"],
+      [requestSummary(log.request_summary), "log-summary px-3 py-2 text-xs text-slate-400"],
+      [responseSummary(log.response_summary), "log-response px-3 py-2 text-xs text-slate-300"],
+    ];
+    for (const [value, className] of cells) {
+      tr.appendChild(logCell(value, className));
+    }
+    tbody.appendChild(tr);
+  }
+}
+
+async function clearLogs() {
+  if (!confirm("确定清空全部请求日志?")) {
+    return;
+  }
+  try {
+    await api("/api/logs", { method: "DELETE" });
+    state.logOffset = 0;
+    await loadLogs();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
 function button(label, className, onClick) {
   const node = document.createElement("button");
   node.textContent = label;
@@ -248,7 +381,20 @@ $("btn-new").addEventListener("click", () => openEditor(null));
 $("btn-refresh").addEventListener("click", () => {
   loadRules().catch((err) => alert(err.message));
   loadHealth();
+  loadLogs().catch((err) => alert(err.message));
 });
+$("btn-log-refresh").addEventListener("click", () => {
+  loadLogs().catch((err) => alert(err.message));
+});
+$("btn-log-prev").addEventListener("click", () => {
+  state.logOffset = Math.max(0, state.logOffset - state.logLimit);
+  loadLogs().catch((err) => alert(err.message));
+});
+$("btn-log-next").addEventListener("click", () => {
+  state.logOffset += state.logLimit;
+  loadLogs().catch((err) => alert(err.message));
+});
+$("btn-log-clear").addEventListener("click", clearLogs);
 $("btn-cancel").addEventListener("click", closeEditor);
 $("rule-form").addEventListener("submit", saveRule);
 $("editor").addEventListener("click", (event) => {
@@ -267,3 +413,4 @@ document.addEventListener("visibilitychange", () => {
 
 loadHealth();
 loadRules().catch((err) => alert(err.message));
+loadLogs().catch((err) => alert(err.message));

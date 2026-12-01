@@ -5,6 +5,7 @@ use crate::db::{Db, rules};
 use crate::engine::matching::glob_match;
 use crate::error::Result;
 use crate::protocol::ir::{ChatInput, ChatOutput, Protocol, StopKind, ToolCall};
+use crate::utils;
 
 /// 选出第一条满足条件的启用规则, 无命中返回 None.
 pub async fn pick_rule(db: &Db, protocol: Protocol, input: &ChatInput) -> Result<Option<Rule>> {
@@ -42,7 +43,10 @@ pub fn rule_to_output(rule: Option<&Rule>, input: &ChatInput) -> ChatOutput {
                 .iter()
                 .enumerate()
                 .map(|(index, spec)| ToolCall {
-                    id: format!("call_mock_{index}"),
+                    // TODO: 这应该只会在多轮会话完成前的调试中遇到, 完成多轮会话后可以看看能否移除
+                    // 固定 id 会导致同一会话中第二次工具调用被 Agent 框架当成重复事件丢弃
+                    // 加入时间戳增加稳定性, 提高可复现性
+                    id: format!("call_mock_{index}_{}", utils::timestamp()),
                     name: spec.name.clone(),
                     arguments: normalize_arguments(&spec.arguments),
                 })

@@ -4,7 +4,7 @@ use salvo::prelude::*;
 use serde_json::json;
 
 use crate::db::models::{RuleInput, RulePatch};
-use crate::db::rules;
+use crate::db::{logs, rules};
 use crate::error::AppError;
 
 use super::{parse_body, render_error, with_db};
@@ -21,6 +21,32 @@ pub async fn list(res: &mut Response) {
     with_db(res, |app| async move {
         let all_rules = rules::list(&app.db).await?;
         Ok(json!({ "rules": all_rules }))
+    })
+    .await;
+}
+
+/// 请求日志分页
+#[handler]
+pub async fn list_logs(req: &mut Request, res: &mut Response) {
+    let (limit, offset) = logs::page(req.query("limit"), req.query("offset"));
+    with_db(res, move |app| async move {
+        let (entries, total) = logs::list(&app.db, limit, offset).await?;
+        Ok(json!({
+            "logs": entries,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }))
+    })
+    .await;
+}
+
+/// 清空请求日志
+#[handler]
+pub async fn clear_logs(res: &mut Response) {
+    with_db(res, |app| async move {
+        let deleted = logs::clear(&app.db).await?;
+        Ok(json!({ "deleted": deleted }))
     })
     .await;
 }

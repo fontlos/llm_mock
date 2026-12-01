@@ -1,5 +1,6 @@
 //! 数据库层: 连接管理与 schema 初始化
 
+pub mod logs;
 pub mod migrations;
 pub mod models;
 pub mod rules;

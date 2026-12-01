@@ -1,5 +1,7 @@
 //! Anthropic 兼容接口.
 
+use std::time::Instant;
+
 use salvo::http::{HeaderValue, StatusCode};
 use salvo::prelude::*;
 use serde_json::Value;
@@ -11,32 +13,75 @@ use crate::protocol::anthropic::MessagesRequest;
 use crate::protocol::ir::Protocol;
 use crate::state;
 
-use super::parse_body;
+use super::{logs, parse_body};
 
 #[handler]
 pub async fn messages(req: &mut Request, res: &mut Response) {
+    let started = Instant::now();
+    let app = match state::try_app() {
+        Ok(app) => app,
+        Err(err) => return anthropic::render_error(res, &err),
+    };
+
     // 解析请求
     let raw = match parse_body::<Value>(req).await {
         Ok(raw) => raw,
-        Err(err) => return anthropic::render_error(res, &err),
+        Err(err) => {
+            logs::record_error(
+                app,
+                Protocol::Anthropic,
+                "",
+                false,
+                err.status(),
+                started.elapsed(),
+                err.message(),
+            )
+            .await;
+            return anthropic::render_error(res, &err);
+        }
     };
+    // 解析失败时仍尽量记录模型与 stream 字段
+    let fallback_model = raw
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let fallback_stream = raw.get("stream").and_then(Value::as_bool).unwrap_or(false);
     let request: MessagesRequest = match serde_json::from_value(raw) {
         Ok(request) => request,
         Err(err) => {
             let err = AppError::bad_request(format!("请求体解析失败: {err}"));
+            logs::record_error(
+                app,
+                Protocol::Anthropic,
+                &fallback_model,
+                fallback_stream,
+                err.status(),
+                started.elapsed(),
+                err.message(),
+            )
+            .await;
             return anthropic::render_error(res, &err);
         }
     };
     let input = request.into_input();
 
     // 选择规则
-    let app = match state::try_app() {
-        Ok(app) => app,
-        Err(err) => return anthropic::render_error(res, &err),
-    };
     let rule = match engine::pick_rule(&app.db, Protocol::Anthropic, &input).await {
         Ok(rule) => rule,
-        Err(err) => return anthropic::render_error(res, &err),
+        Err(err) => {
+            logs::record_error(
+                app,
+                Protocol::Anthropic,
+                &input.model,
+                input.stream,
+                err.status(),
+                started.elapsed(),
+                err.message(),
+            )
+            .await;
+            return anthropic::render_error(res, &err);
+        }
     };
 
     // 执行规则
@@ -55,4 +100,14 @@ pub async fn messages(req: &mut Request, res: &mut Response) {
         res.status_code(StatusCode::OK);
         res.render(Json(anthropic::render(&input, &output)));
     }
+    logs::record_success(
+        app,
+        Protocol::Anthropic,
+        &input,
+        rule.as_ref(),
+        &output,
+        StatusCode::OK.as_u16(),
+        started.elapsed(),
+    )
+    .await;
 }

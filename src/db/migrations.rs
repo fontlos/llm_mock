@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS meta (
 "#;
 
 /// 当前 schema 版本
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// 迁移 version 必须严格递增
 pub const MIGRATIONS: &[Migration] = &[
@@ -44,6 +44,26 @@ CREATE INDEX IF NOT EXISTS idx_rules_enabled ON rules (enabled, priority DESC);
         version: 2,
         sql: r#"
 ALTER TABLE rules ADD COLUMN reasoning_text TEXT NOT NULL DEFAULT '';
+"#,
+    },
+    Migration {
+        version: 3,
+        sql: r#"
+CREATE TABLE IF NOT EXISTS request_logs (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at        INTEGER NOT NULL,
+    protocol          TEXT    NOT NULL,
+    model             TEXT    NOT NULL,
+    rule_id           INTEGER NOT NULL DEFAULT 0,
+    rule_name         TEXT    NOT NULL DEFAULT '',
+    stream            INTEGER NOT NULL DEFAULT 0,
+    status            INTEGER NOT NULL DEFAULT 200,
+    duration_ms       INTEGER NOT NULL DEFAULT 0,
+    request_summary   TEXT    NOT NULL DEFAULT '',
+    response_summary  TEXT    NOT NULL DEFAULT '',
+    prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0
+);
 "#,
     },
 ];

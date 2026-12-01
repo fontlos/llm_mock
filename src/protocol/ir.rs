@@ -39,6 +39,14 @@ impl StopKind {
             _ => Self::Stop,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stop => "stop",
+            Self::ToolCalls => "tool_calls",
+            Self::Length => "length",
+        }
+    }
 }
 
 /// 统一后的对话输入

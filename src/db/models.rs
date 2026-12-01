@@ -34,6 +34,41 @@ pub struct Rule {
     pub updated_at: i64,
 }
 
+/// 一条请求日志, 只序列化给 Dashboard
+#[derive(Debug, Clone, Serialize)]
+pub struct RequestLog {
+    pub id: i64,
+    pub created_at: i64,
+    pub protocol: String,
+    pub model: String,
+    /// 命中的规则 id, 未命中为 None
+    pub rule_id: Option<i64>,
+    pub rule_name: String,
+    pub stream: bool,
+    pub status: i64,
+    pub duration_ms: i64,
+    pub request_summary: String,
+    pub response_summary: String,
+    pub prompt_tokens: i64,
+    pub completion_tokens: i64,
+}
+
+/// 待写入的请求日志
+#[derive(Debug, Clone)]
+pub struct NewRequestLog {
+    pub protocol: String,
+    pub model: String,
+    pub rule_id: Option<i64>,
+    pub rule_name: String,
+    pub stream: bool,
+    pub status: i64,
+    pub duration_ms: i64,
+    pub request_summary: String,
+    pub response_summary: String,
+    pub prompt_tokens: i64,
+    pub completion_tokens: i64,
+}
+
 /// 工具调用
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCallSpec {

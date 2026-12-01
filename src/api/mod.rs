@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod anthropic;
 pub mod health;
+pub mod logs;
 pub mod openai;
 
 use salvo::http::ParseError;
@@ -36,6 +37,11 @@ pub fn router(max_body: usize) -> Router {
                 .put(admin::update)
                 .patch(admin::patch)
                 .delete(admin::remove),
+        )
+        .push(
+            Router::with_path("api/logs")
+                .get(admin::list_logs)
+                .delete(admin::clear_logs),
         )
         .push(Router::with_path("v1/chat/completions").post(openai::chat_completions))
         .push(Router::with_path("v1/messages").post(anthropic::messages))

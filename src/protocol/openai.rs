@@ -5,10 +5,9 @@ use salvo::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::db::now_secs;
 use crate::error::AppError;
 use crate::protocol::ir::{ChatInput, ChatOutput, Message, StopKind, ToolCall};
-use crate::utils::split_text;
+use crate::utils;
 
 /// POST /v1/chat/completions 的请求体
 #[derive(Debug, Clone, Deserialize)]
@@ -186,7 +185,7 @@ pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
     json!({
         "id": message_id(output.prompt_tokens, output.completion_tokens),
         "object": "chat.completion",
-        "created": now_secs(),
+        "created": utils::timestamp(),
         "model": input.model,
         "choices": [{
             "index": 0,
@@ -206,7 +205,7 @@ pub fn render(input: &ChatInput, output: &ChatOutput) -> Value {
 /// 文本按 `chunk_size` 个字符切分成多个 chunk, 每个工具调用各占一个 chunk.
 pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) -> Vec<String> {
     let id = message_id(output.prompt_tokens, output.completion_tokens);
-    let created = now_secs();
+    let created = utils::timestamp();
     let mut events = Vec::new();
 
     events.push(sse_event(&json!({
@@ -217,7 +216,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
         "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}],
     })));
 
-    for piece in split_text(&output.reasoning, chunk_size) {
+    for piece in utils::split_text(&output.reasoning, chunk_size) {
         events.push(sse_event(&json!({
             "id": id,
             "object": "chat.completion.chunk",
@@ -227,7 +226,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
         })));
     }
 
-    for piece in split_text(&output.text, chunk_size) {
+    for piece in utils::split_text(&output.text, chunk_size) {
         events.push(sse_event(&json!({
             "id": id,
             "object": "chat.completion.chunk",
@@ -257,7 +256,7 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
                 "finish_reason": null,
             }],
         })));
-        for piece in split_text(&call.arguments.to_string(), chunk_size) {
+        for piece in utils::split_text(&call.arguments.to_string(), chunk_size) {
             events.push(sse_event(&json!({
                 "id": id,
                 "object": "chat.completion.chunk",

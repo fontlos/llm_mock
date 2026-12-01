@@ -2,9 +2,10 @@
 
 use turso::{Connection, Row};
 
+use crate::db::Db;
 use crate::db::models::{Rule, RuleInput, ToolCallSpec};
-use crate::db::{Db, now_secs};
 use crate::error::{AppError, Result};
+use crate::utils;
 
 /// 查询列顺序, 必须与 row_to_rule 一致
 const COLUMNS: &str = "id, name, enabled, priority, protocol, model_pattern, user_contains, \
@@ -87,7 +88,7 @@ async fn last_insert_id(conn: &Connection) -> Result<i64> {
 /// 新建规则
 pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
     input.validate()?;
-    let now = now_secs();
+    let now = utils::timestamp();
     let conn = db.conn().await;
 
     conn.execute(
@@ -123,7 +124,7 @@ pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
 /// 全量更新规则
 pub async fn update(db: &Db, id: i64, input: &RuleInput) -> Result<Rule> {
     input.validate()?;
-    let now = now_secs();
+    let now = utils::timestamp();
     let conn = db.conn().await;
 
     let changed = conn

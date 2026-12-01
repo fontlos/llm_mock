@@ -2,9 +2,10 @@
 
 use turso::Row;
 
+use crate::db::Db;
 use crate::db::models::{NewRequestLog, RequestLog};
-use crate::db::{Db, now_secs};
 use crate::error::Result;
+use crate::utils;
 
 /// 查询列顺序, 必须与 row_to_log 一致
 const COLUMNS: &str = "id, created_at, protocol, model, rule_id, rule_name, stream, status, \
@@ -37,7 +38,7 @@ pub async fn insert(db: &Db, entry: &NewRequestLog) -> Result<()> {
         status, duration_ms, request_summary, response_summary, prompt_tokens, completion_tokens) \
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         turso::params![
-            now_secs(),
+            utils::timestamp(),
             entry.protocol.as_str(),
             entry.model.as_str(),
             entry.rule_id.unwrap_or(0),

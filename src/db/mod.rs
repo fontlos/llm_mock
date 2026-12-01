@@ -87,12 +87,3 @@ impl Db {
         self.conn.lock().await
     }
 }
-
-/// 当前 Unix 秒
-/// TODO: 暂时和 state 里的拆开
-pub fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|dur| dur.as_secs() as i64)
-        .unwrap_or(0)
-}

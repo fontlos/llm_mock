@@ -4,11 +4,10 @@ mod db;
 mod engine;
 mod error;
 mod protocol;
+mod server;
 mod state;
 mod utils;
 mod web;
-
-use salvo::prelude::*;
 
 #[tokio::main]
 async fn main() {
@@ -32,9 +31,5 @@ async fn main() {
     ));
 
     let addr = format!("{}:{}", args.address, args.port);
-    let acceptor = TcpListener::new(addr.clone()).bind().await;
-    tracing::info!("LLM Mock API and Dashboard: http://{addr}");
-    Server::new(acceptor)
-        .serve(api::router(args.max_body))
-        .await;
+    server::serve(addr, args.max_body).await;
 }

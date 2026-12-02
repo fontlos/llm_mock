@@ -1,0 +1,169 @@
+{
+  "rules": [
+    {
+      "delay_ms": 0,
+      "enabled": true,
+      "error_message": "",
+      "error_status": 0,
+      "head_user_contains": "Agent",
+      "headers_contains": "{}",
+      "last_tool_name": "",
+      "last_user_contains": "Agent",
+      "message_count_max": -1,
+      "message_count_min": 0,
+      "model_pattern": "GPT-6",
+      "name": "单轮单次",
+      "priority": 0,
+      "protocol": "openai",
+      "reasoning_text": "用户想了解如何与AI Agent更好地协作，核心痛点包括：直接让Agent提交会导致中间修改产生额外提交、难以看清AI改了什么，而让AI逐次生成又会打断思考。我需要提供一套实用的协作方法论和工作流建议。为了全面获取信息，我将同时进行多项搜索，涵盖AI编程协作工作流、Git工作流、代码审查、逐次生成与批量生成的平衡策略等方面。",
+      "response_text": "你遇到的两难，根源在于**审查的时机被锁死在了“提交之后”**。Agent直接提交，你只能在历史里被动考古；让它逐次生成，审查又变成了打断思路的“单件流水线”。解法不是二选一，而是把审查从“提交后”前移到“提交前”，并让“批”与“审”的粒度解耦。\n\n---\n\n### 第一步：用 Worktree 把 Agent 的“工作区”隔出去\n\n“中间修改产生额外提交”和“AI改了什么看不清”，本质上是 Agent 的探索性改动和你自己的未提交内容混在了同一个工作区里。\n\n**Git Worktree** 是这里最干净的隔离机制：每个 Agent 任务在独立的目录和分支上工作，你的主工作区完全不受污染。Agent 在里面怎么试错、怎么 commit，都发生在“沙盒”里，只有你**验收通过**后，改动才会被写回主项目。\n\n| 隔离方式 | 解决的痛点 | 代价 |\n|---|---|---|\n| **独立 Worktree** | Agent 的 WIP 不覆盖你的本地改动；多次探索不产生主分支上的噪音提交 | 多一个目录的管理成本 |\n| **共享工作区（默认）** | 无额外管理 | 改动混杂、难以区分人/AI 的变更、容易冲突 |\n\n现在的工具链已经比较成熟：`dsh-git-worktree` 支持“提交前预览—确认保存”的流程，Claude Code 从 2.1.50 起也原生支持 `--worktree`。如果你不想引入新工具，至少可以**手动为 Agent 开一个专用 worktree**，这是最底层的保障。\n\n---\n\n### 第二步：用 Diff Review 替代“逐次打断”\n\n你不想“逐次生成”，是因为每生成一小段就停下 review，等于把 Agent 当单件流水线用，思考被切得支离破碎。但“不逐次”不意味着“不审查”——关键在于**让审查发生在应用之前，而不是提交之后**。\n\n理想的工作流是：\n\nAgent 一次性完成一个**逻辑切片** → 产出不可变的 proposed batch → 你以 git-diff 风格**集中 review** → 逐块 accept / reject → 只有 accept 的部分才写入编辑器或创建提交。\n\n这意味着你在**一个连续的审查会话里处理一批改动**，而不是在生成过程中被反复打断。审查的节奏由你控制，而不是由 Agent 的生成节奏牵着走。一些工具已经在朝这个方向演进：`patchpilot-mcp` 提供了独立的 diff 审查工具，`Glassbox` 提供带回滚能力的操作账本。即使没有专用工具，你也可以要求 Agent **只把 diff 输出到文件或聊天中，不自动 apply**，由你审完再手动应用。\n\n---\n\n### 第三步：用“批处理 + 堆叠”兼顾思考连贯与增量可控\n\n“逐次会打断思考”和“批量会失控”之间的矛盾，可以通过**批处理的粒度设计**来化解。\n\n**批处理的核心不是“一次做完所有事”**，而是把**无依赖的同类任务**攒成一批，一次生成、一次审查。比如“给 5 个 API 端点加上统一的分页逻辑”，一次性描述清楚公共约束和个性需求，比逐个端点来回省去 4 次上下文切换。但前提是：**你先把需求想清楚、写清楚**。需求拆散表达、用模糊动词（“失败时不阻塞”），是导致 AI 反复返工、你不得不反复打断的常见根因。\n\n对于**有依赖关系的复杂任务**，**堆叠 PR（Stacked PR）** 是更合适的结构：把一个大功能拆成有顺序的若干层（比如数据库层 → API 层 → UI 层），每一层是一个独立的、可单独审查的 PR，但整体指向同一个目标。GitHub 已经原生支持这一模式，并集成了 AI Agent 来辅助拆栈。这样一来，你仍然可以**保持整体思考的连贯性**（你知道整个栈的走向），但审查被切成了有逻辑意义的层，而不是随机的碎片。\n\n---\n\n### 组合成一套可落地的工作流\n\n**Agent 在独立 Worktree 中工作 → 按逻辑切片（而非逐次）生成 → 每个切片产出 diff batch → 你集中 review 并 accept/reject → 验收通过后以原子提交写回主分支。**\n\n同时配合两条“军规”来兜底：\n\n1. **强制 Commit Trailer**：要求 Agent 在提交时打上 `Agent-Task`、`Agent-Model`、`Agent-Decision` 等标签，事后排查时用 `git log --grep` 能精准定位“哪次、哪个模型、出于什么考虑改了什么”。\n2. **看不懂就扔掉**：如果 Agent 的产出偏离预期结构，不要在上面打补丁，直接丢弃整个 batch 重来。在隔离 Worktree 的前提下，这个动作的成本很低。\n\n这套做法的本质，是把你的角色从“逐行盯生成的操作员”变成“定义切片、审查批次、做最终裁决的协调者”。审查不再打断思考，因为它发生在你主动选择的时刻，而不是 Agent 生成节奏的附属品。",
+      "step_index": -1,
+      "stop_kind": "tool_calls",
+      "tool_calls": [
+        {
+          "arguments": {
+            "command": "curl -fsS http://127.0.0.1:8000/api/health",
+            "description": "Check mock health"
+          },
+          "name": "pwsh"
+        }
+      ],
+      "turn_index": -1
+    },
+    {
+      "delay_ms": 0,
+      "enabled": true,
+      "error_message": "",
+      "error_status": 0,
+      "head_user_contains": "第一轮",
+      "headers_contains": "{}",
+      "last_tool_name": "",
+      "last_user_contains": "第一轮",
+      "message_count_max": -1,
+      "message_count_min": 0,
+      "model_pattern": "*",
+      "name": "第一轮第一步",
+      "priority": 0,
+      "protocol": "any",
+      "reasoning_text": "我正在思考第一轮第一步的内容",
+      "response_text": "",
+      "step_index": 0,
+      "stop_kind": "tool_calls",
+      "tool_calls": [
+        {
+          "arguments": {
+            "command": "curl -fsS http://127.0.0.1:8000/api/health",
+            "description": "Check mock health"
+          },
+          "name": "pwsh"
+        }
+      ],
+      "turn_index": -1
+    },
+    {
+      "delay_ms": 0,
+      "enabled": true,
+      "error_message": "",
+      "error_status": 0,
+      "head_user_contains": "第一轮",
+      "headers_contains": "{}",
+      "last_tool_name": "pwsh",
+      "last_user_contains": "第一轮",
+      "message_count_max": -1,
+      "message_count_min": 0,
+      "model_pattern": "*",
+      "name": "第一轮第二步",
+      "priority": 0,
+      "protocol": "any",
+      "reasoning_text": "我正在思考第一轮第二步的内容",
+      "response_text": "",
+      "step_index": 1,
+      "stop_kind": "tool_calls",
+      "tool_calls": [
+        {
+          "arguments": {
+            "command": "curl -fsS http://127.0.0.1:8000/api/health",
+            "description": "Check mock health"
+          },
+          "name": "pwsh"
+        }
+      ],
+      "turn_index": -1
+    },
+    {
+      "delay_ms": 0,
+      "enabled": true,
+      "error_message": "",
+      "error_status": 0,
+      "head_user_contains": "第一轮",
+      "headers_contains": "{}",
+      "last_tool_name": "pwsh",
+      "last_user_contains": "第一轮",
+      "message_count_max": -1,
+      "message_count_min": 0,
+      "model_pattern": "*",
+      "name": "第一轮第三步",
+      "priority": 0,
+      "protocol": "any",
+      "reasoning_text": "我正在思考第一轮第三步的内容",
+      "response_text": "已完成第一轮执行",
+      "step_index": 2,
+      "stop_kind": "stop",
+      "tool_calls": [],
+      "turn_index": -1
+    },
+    {
+      "delay_ms": 0,
+      "enabled": true,
+      "error_message": "",
+      "error_status": 0,
+      "head_user_contains": "第一轮",
+      "headers_contains": "{}",
+      "last_tool_name": "",
+      "last_user_contains": "第二轮",
+      "message_count_max": -1,
+      "message_count_min": 0,
+      "model_pattern": "*",
+      "name": "第二轮第一步",
+      "priority": 0,
+      "protocol": "any",
+      "reasoning_text": "我正在思考第二轮第一步",
+      "response_text": "",
+      "step_index": 0,
+      "stop_kind": "tool_calls",
+      "tool_calls": [
+        {
+          "arguments": {
+            "command": "curl -fsS http://127.0.0.1:8000/api/health",
+            "description": "Check mock health"
+          },
+          "name": "pwsh"
+        }
+      ],
+      "turn_index": -1
+    },
+    {
+      "delay_ms": 0,
+      "enabled": true,
+      "error_message": "",
+      "error_status": 0,
+      "head_user_contains": "第一轮",
+      "headers_contains": "{}",
+      "last_tool_name": "pwsh",
+      "last_user_contains": "第二轮",
+      "message_count_max": -1,
+      "message_count_min": 0,
+      "model_pattern": "*",
+      "name": "第二轮第二步",
+      "priority": 0,
+      "protocol": "any",
+      "reasoning_text": "我正在思考第二轮第二步",
+      "response_text": "已完成第二轮第二步",
+      "step_index": 1,
+      "stop_kind": "stop",
+      "tool_calls": [],
+      "turn_index": -1
+    }
+  ],
+  "version": 2
+}

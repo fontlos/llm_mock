@@ -56,14 +56,31 @@ curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/jso
 | `protocol` | `any` / `openai` / `anthropic` |
 | `model_pattern` | glob (只支持 `*` 与 `?`, 大小写不敏感), 匹配请求里的 `model` |
 | `user_contains` | 非空时, 任意一条消息的文本要包含该子串 |
+| `head_user_contains` | 非空时, 只有第一条 user 消息要包含该子串; 链式场景优先用它, 避免工具结果误命中 |
+| `tool_round` | 请求历史里已完成的工具轮次, `-1` 表示不限 |
+| `last_tool_name` | 上一步执行的工具名 glob, 空串表示不限 |
+| `message_count_min` / `message_count_max` | 非 system 消息数区间, `message_count_max = -1` 表示不限 |
+| `headers_contains` | JSON 对象字符串, 所有 header 名 (大小写不敏感) 与值子串都命中才匹配, `{}` 表示不限 |
+| `delay_ms` | 命中后延迟毫秒数 |
+| `error_status` / `error_message` | 非 0 时注入该 HTTP 状态码, 空消息使用默认文案 |
 | `response_text` | 返回的正文 |
 | `reasoning_text` | 思考内容, 空串表示不输出; OpenAI 渲染为 `reasoning_content`, Anthropic 渲染为 `thinking` 块 |
 | `tool_calls` | JSON 数组, 如 `[{"name":"memory_search","arguments":{"query":"x"}}]` |
 | `stop_kind` | 中立值 `stop` / `tool_calls` / `length`, 渲染时再翻译成各协议字段 |
 
-> 注意, 当前 Agent 框架执行 `tool_calls` 后会发起下一次调用, 重复命中同一条规则, 造成无限循环
+`response_text`, `reasoning_text` 与工具参数字符串支持 `{{model}}` / `{{last_user}}` / `{{now}}`, 单遍替换, 未知变量原样保留.
 
+## 链式多轮
 
+Agent 执行 `tool_calls` 后会带着工具结果再请求一次. 用 `head_user_contains` 锁定链头, 用 `tool_round` 标记第几步, 每一步写一条规则:
+
+| 步骤 | `tool_round` | 行为 |
+| --- | --- | --- |
+| 0 | 0 | 返回工具调用, `stop_kind = tool_calls` |
+| 1 | 1 | 返回下一步工具调用, `stop_kind = tool_calls` |
+| 2 | 2 | 返回最终文本, `stop_kind = stop` |
+
+超出链的轮次不会命中规则, 会得到默认回复并 `stop`, 不会无限循环. 同一请求重试始终命中同一步, 不依赖 Mock 端会话状态.
 
 ## HTTP API
 
@@ -72,6 +89,8 @@ curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/jso
 | GET | `/api/health` | 健康检查, 返回版本与运行时长 |
 | GET | `/api/rules` | 规则列表 (按 priority 降序) |
 | POST | `/api/rules` | 新建规则 |
+| GET | `/api/rules/export` | 导出全部规则 (JSON, 不含 id) |
+| POST | `/api/rules/import` | 导入规则 (追加, 事务批量写入) |
 | GET | `/api/rules/<id>` | 单条规则 |
 | PUT | `/api/rules/<id>` | 全量更新 |
 | PATCH | `/api/rules/<id>` | 部分更新 (常用 `enabled` 开关) |
@@ -98,8 +117,9 @@ curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/jso
     - `openai.rs`: OpenAI 请求解析与响应渲染 (含流式, `/v1/chat/completions`, `/v1/models`)
     - `anthropic.rs`: Anthropic 请求解析与响应渲染 (含流式, `/v1/messages`)
   - `engine/`: 引擎层
-    - `matching.rs`: 简单 glob 匹配
-    - `pipeline.rs`: 请求 -> 规则 -> 响应
+    - `matching.rs`: glob 与场景条件匹配
+    - `pipeline.rs`: 请求 -> 规则 -> 延迟/错误注入 -> 响应
+    - `template.rs`: 模板变量渲染
   - `api/`: HTTP 路由
     - `admin.rs`: `/api/*` 管理接口
     - `openai.rs`, `anthropic.rs`: 两个协议的兼容接口

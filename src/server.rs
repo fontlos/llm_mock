@@ -15,9 +15,7 @@ pub async fn serve(addr: String, max_body: usize) {
     tokio::spawn(shutdown(handler));
 
     // 启动服务
-    server
-        .serve(api::router(max_body))
-        .await;
+    server.serve(api::router(max_body)).await;
 }
 
 async fn shutdown(handle: ServerHandle) {

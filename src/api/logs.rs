@@ -102,6 +102,35 @@ pub async fn record_success(
     .await;
 }
 
+/// 记录一次命中规则后注入错误的请求, 保留规则归属
+pub async fn record_rule_error(
+    app: &AppState,
+    protocol: Protocol,
+    input: &ChatInput,
+    rule: &Rule,
+    status: u16,
+    elapsed: Duration,
+    message: &str,
+) {
+    save(
+        app,
+        NewRequestLog {
+            protocol: protocol.as_str().to_string(),
+            model: input.model.clone(),
+            rule_id: Some(rule.id),
+            rule_name: rule.name.clone(),
+            stream: input.stream,
+            status: i64::from(status),
+            duration_ms: elapsed_ms(elapsed),
+            request_summary: summarize_input(input),
+            response_summary: short_error(message),
+            prompt_tokens: 0,
+            completion_tokens: 0,
+        },
+    )
+    .await;
+}
+
 /// 记录一次未能生成响应的协议请求
 pub async fn record_error(
     app: &AppState,

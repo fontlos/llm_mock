@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::db::models::Rule;
 use crate::db::{Db, rules};
 use crate::engine::matching::rule_matches;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::protocol::ir::{ChatInput, ChatOutput, Protocol, StopKind, ToolCall};
 
 /// 选出第一条满足条件的启用规则, 无命中返回 None.
@@ -35,6 +35,28 @@ fn next_tool_call_seq() -> u64 {
     static SEQ: OnceLock<AtomicU64> = OnceLock::new();
     SEQ.get_or_init(|| AtomicU64::new(tool_call_seed()))
         .fetch_add(1, Ordering::Relaxed)
+}
+
+/// 命中规则后按配置延迟, 流式与非流式一致
+pub async fn apply_delay(rule: &Rule) {
+    let millis = u64::try_from(rule.delay_ms).unwrap_or(0);
+    if millis > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(millis)).await;
+    }
+}
+
+/// 规则配置了错误注入时构造错误, 否则返回 None
+pub fn injected_error(rule: &Rule) -> Option<AppError> {
+    if rule.error_status == 0 {
+        return None;
+    }
+    let status = u16::try_from(rule.error_status).unwrap_or(500);
+    let message = if rule.error_message.trim().is_empty() {
+        format!("[llm-mock] 规则 {} 注入错误", rule.name)
+    } else {
+        rule.error_message.clone()
+    };
+    Some(AppError::injected(status, message))
 }
 
 /// 把规则转成统一输出. 无命中时给一条可识别的默认回复.
@@ -115,6 +137,33 @@ mod tests {
     use crate::protocol::ir::Message;
     use serde_json::json;
 
+    fn base_rule() -> Rule {
+        Rule {
+            id: 1,
+            name: "r".to_string(),
+            enabled: true,
+            priority: 0,
+            protocol: "any".to_string(),
+            model_pattern: "*".to_string(),
+            user_contains: String::new(),
+            head_user_contains: String::new(),
+            tool_round: -1,
+            last_tool_name: String::new(),
+            message_count_min: 0,
+            message_count_max: -1,
+            headers_contains: "{}".to_string(),
+            response_text: String::new(),
+            reasoning_text: String::new(),
+            tool_calls: Vec::new(),
+            stop_kind: "stop".to_string(),
+            delay_ms: 0,
+            error_status: 0,
+            error_message: String::new(),
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
     #[test]
     fn tool_call_seq_is_unique() {
         assert_ne!(next_tool_call_seq(), next_tool_call_seq());
@@ -149,39 +198,18 @@ mod tests {
 
     #[test]
     fn rule_tool_calls_get_unique_ids() {
-        let rule = Rule {
-            id: 1,
-            name: "r".to_string(),
-            enabled: true,
-            priority: 0,
-            protocol: "any".to_string(),
-            model_pattern: "*".to_string(),
-            user_contains: String::new(),
-            head_user_contains: String::new(),
-            tool_round: -1,
-            last_tool_name: String::new(),
-            message_count_min: 0,
-            message_count_max: -1,
-            headers_contains: "{}".to_string(),
-            response_text: String::new(),
-            reasoning_text: String::new(),
-            tool_calls: vec![
-                ToolCallSpec {
-                    name: "first".to_string(),
-                    arguments: json!({}),
-                },
-                ToolCallSpec {
-                    name: "second".to_string(),
-                    arguments: json!({}),
-                },
-            ],
-            stop_kind: "tool_calls".to_string(),
-            delay_ms: 0,
-            error_status: 0,
-            error_message: String::new(),
-            created_at: 0,
-            updated_at: 0,
-        };
+        let mut rule = base_rule();
+        rule.tool_calls = vec![
+            ToolCallSpec {
+                name: "first".to_string(),
+                arguments: json!({}),
+            },
+            ToolCallSpec {
+                name: "second".to_string(),
+                arguments: json!({}),
+            },
+        ];
+        rule.stop_kind = "tool_calls".to_string();
         let input = ChatInput {
             model: "gpt-4o".to_string(),
             ..ChatInput::default()
@@ -189,5 +217,20 @@ mod tests {
         let output = rule_to_output(Some(&rule), &input);
         assert_eq!(output.tool_calls.len(), 2);
         assert_ne!(output.tool_calls[0].id, output.tool_calls[1].id);
+    }
+
+    #[test]
+    fn injected_error_uses_rule_status_and_message() {
+        let mut rule = base_rule();
+        assert!(injected_error(&rule).is_none());
+
+        rule.error_status = 429;
+        let err = injected_error(&rule).expect("应注入错误");
+        assert_eq!(err.status(), 429);
+        assert!(err.message().contains("规则 r"));
+
+        rule.error_message = "自定义错误".to_string();
+        let err = injected_error(&rule).expect("应注入错误");
+        assert_eq!(err.message(), "自定义错误");
     }
 }

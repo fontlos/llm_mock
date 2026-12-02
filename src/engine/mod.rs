@@ -3,4 +3,4 @@
 pub mod matching;
 mod pipeline;
 
-pub use pipeline::{pick_rule, rule_to_output};
+pub use pipeline::{apply_delay, injected_error, pick_rule, rule_to_output};

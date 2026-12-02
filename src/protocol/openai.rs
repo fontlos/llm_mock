@@ -288,13 +288,26 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
 }
 
 /// OpenAI 协议的错误响应
-pub fn render_error(res: &mut Response, err: &AppError) {
-    let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let error_type = match err {
+fn error_type(err: &AppError) -> &'static str {
+    match err {
         AppError::BadRequest(_) | AppError::Payload(_) => "invalid_request_error",
         AppError::NotFound(_) => "not_found_error",
         AppError::Db(_) => "server_error",
-    };
+        AppError::Injected(status, _) => match status {
+            400 | 413 | 422 => "invalid_request_error",
+            401 => "authentication_error",
+            403 => "permission_error",
+            404 => "not_found_error",
+            429 => "rate_limit_error",
+            500..=599 => "server_error",
+            _ => "invalid_request_error",
+        },
+    }
+}
+
+pub fn render_error(res: &mut Response, err: &AppError) {
+    let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let error_type = error_type(err);
     let error = json!({
         "error": {
             "message": err.message(),
@@ -507,5 +520,19 @@ mod tests {
                     .is_none()
             );
         }
+    }
+
+    #[test]
+    fn injected_statuses_map_to_error_types() {
+        assert_eq!(
+            error_type(&AppError::injected(401, "")),
+            "authentication_error"
+        );
+        assert_eq!(error_type(&AppError::injected(429, "")), "rate_limit_error");
+        assert_eq!(error_type(&AppError::injected(503, "")), "server_error");
+        assert_eq!(
+            error_type(&AppError::injected(418, "")),
+            "invalid_request_error"
+        );
     }
 }

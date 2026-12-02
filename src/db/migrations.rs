@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS meta (
 "#;
 
 /// 当前 schema 版本
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// 迁移 version 必须严格递增
 pub const MIGRATIONS: &[Migration] = &[
@@ -64,6 +64,20 @@ CREATE TABLE IF NOT EXISTS request_logs (
     prompt_tokens     INTEGER NOT NULL DEFAULT 0,
     completion_tokens INTEGER NOT NULL DEFAULT 0
 );
+"#,
+    },
+    Migration {
+        version: 4,
+        sql: r#"
+ALTER TABLE rules ADD COLUMN head_user_contains TEXT NOT NULL DEFAULT '';
+ALTER TABLE rules ADD COLUMN tool_round INTEGER NOT NULL DEFAULT -1;
+ALTER TABLE rules ADD COLUMN last_tool_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE rules ADD COLUMN message_count_min INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE rules ADD COLUMN message_count_max INTEGER NOT NULL DEFAULT -1;
+ALTER TABLE rules ADD COLUMN headers_contains TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE rules ADD COLUMN delay_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE rules ADD COLUMN error_status INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE rules ADD COLUMN error_message TEXT NOT NULL DEFAULT '';
 "#,
     },
 ];

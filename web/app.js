@@ -82,11 +82,17 @@ async function loadRules() {
 
 function scenarioSummary(rule) {
   const parts = [];
+  if (rule.last_user_contains) {
+    parts.push("本轮:" + rule.last_user_contains);
+  }
   if (rule.head_user_contains) {
     parts.push("链头:" + rule.head_user_contains);
   }
-  if (Number(rule.tool_round) >= 0) {
-    parts.push("轮次:" + rule.tool_round);
+  if (Number(rule.turn_index) >= 0) {
+    parts.push("第" + rule.turn_index + "轮");
+  }
+  if (Number(rule.step_index) >= 0) {
+    parts.push("第" + rule.step_index + "步");
   }
   if (rule.last_tool_name) {
     parts.push("上一步:" + rule.last_tool_name);
@@ -326,9 +332,10 @@ function openEditor(rule) {
   $("f-stop-kind").value = rule ? rule.stop_kind : "stop";
   $("f-model-pattern").value = rule ? rule.model_pattern : "*";
   $("f-priority").value = rule ? rule.priority : 0;
-  $("f-user-contains").value = rule ? rule.user_contains : "";
+  $("f-last-user-contains").value = rule ? rule.last_user_contains : "";
   $("f-head-user-contains").value = rule ? rule.head_user_contains : "";
-  $("f-tool-round").value = rule ? rule.tool_round : -1;
+  $("f-turn-index").value = rule ? rule.turn_index : -1;
+  $("f-step-index").value = rule ? rule.step_index : -1;
   $("f-last-tool-name").value = rule ? rule.last_tool_name : "";
   $("f-message-count-min").value = rule ? rule.message_count_min : 0;
   $("f-message-count-max").value = rule ? rule.message_count_max : -1;
@@ -391,9 +398,10 @@ function readForm() {
     priority: readInteger("f-priority", 0),
     protocol: $("f-protocol").value,
     model_pattern: $("f-model-pattern").value.trim() || "*",
-    user_contains: $("f-user-contains").value,
+    last_user_contains: $("f-last-user-contains").value,
     head_user_contains: $("f-head-user-contains").value,
-    tool_round: readInteger("f-tool-round", -1),
+    turn_index: readInteger("f-turn-index", -1),
+    step_index: readInteger("f-step-index", -1),
     last_tool_name: $("f-last-tool-name").value,
     message_count_min: readInteger("f-message-count-min", 0),
     message_count_max: readInteger("f-message-count-max", -1),

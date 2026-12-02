@@ -140,19 +140,23 @@
             <input id="f-priority" type="number" value="0" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
           </label>
           <label class="col-span-2 text-xs text-slate-400">
-            消息包含 (留空表示不限)
-            <input id="f-user-contains" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+            本轮用户消息包含 (只匹配最后一条 user 消息, 留空表示不限)
+            <input id="f-last-user-contains" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
           </label>
           <label class="col-span-2 text-xs text-slate-400">
             链头包含 (只匹配第一条 user 消息, 留空表示不限)
             <input id="f-head-user-contains" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
           </label>
           <label class="text-xs text-slate-400">
-            工具轮次 (-1 表示不限)
-            <input id="f-tool-round" type="number" value="-1" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+            用户轮次 (0 开始, -1 表示不限)
+            <input id="f-turn-index" type="number" value="-1" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
           </label>
           <label class="text-xs text-slate-400">
-            上一步工具名 (glob, 留空表示不限)
+            本轮步骤 (0 开始, -1 表示不限)
+            <input id="f-step-index" type="number" value="-1" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="col-span-2 text-xs text-slate-400">
+            上一步工具名 (只在本轮内匹配, glob, 留空表示不限)
             <input id="f-last-tool-name" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
           </label>
           <label class="text-xs text-slate-400">
@@ -184,7 +188,7 @@
             <textarea id="f-reasoning-text" rows="3" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 font-mono text-sm"></textarea>
           </label>
           <label class="col-span-2 text-xs text-slate-400">
-            回复文本
+            回复文本 (可选)
             <textarea id="f-response-text" rows="3" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 font-mono text-sm"></textarea>
           </label>
           <label class="col-span-2 text-xs text-slate-400">

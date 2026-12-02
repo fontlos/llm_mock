@@ -96,8 +96,8 @@ pub struct ToolCallSpec {
     pub arguments: serde_json::Value,
 }
 
-/// 新建或全量更新规则的入参
-#[derive(Debug, Clone, Deserialize)]
+/// 新建或全量更新规则的入参, 同时用于导入导出
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuleInput {
     pub name: String,
     #[serde(default = "default_true")]
@@ -261,6 +261,32 @@ impl RuleInput {
     }
 }
 
+impl From<&Rule> for RuleInput {
+    fn from(rule: &Rule) -> Self {
+        Self {
+            name: rule.name.clone(),
+            enabled: rule.enabled,
+            priority: rule.priority,
+            protocol: rule.protocol.clone(),
+            model_pattern: rule.model_pattern.clone(),
+            user_contains: rule.user_contains.clone(),
+            head_user_contains: rule.head_user_contains.clone(),
+            tool_round: rule.tool_round,
+            last_tool_name: rule.last_tool_name.clone(),
+            message_count_min: rule.message_count_min,
+            message_count_max: rule.message_count_max,
+            headers_contains: rule.headers_contains.clone(),
+            response_text: rule.response_text.clone(),
+            reasoning_text: rule.reasoning_text.clone(),
+            tool_calls: rule.tool_calls.clone(),
+            stop_kind: rule.stop_kind.clone(),
+            delay_ms: rule.delay_ms,
+            error_status: rule.error_status,
+            error_message: rule.error_message.clone(),
+        }
+    }
+}
+
 /// 补丁字段优先
 fn pick<T: Clone>(patch: &Option<T>, base: &T) -> T {
     patch.clone().unwrap_or_else(|| base.clone())
@@ -364,6 +390,25 @@ mod tests {
             let rule = parse(json!({ "name": "r", "error_status": status }));
             assert!(rule.validate().is_ok(), "{status} 应被接受");
         }
+    }
+
+    #[test]
+    fn serialized_input_can_be_imported_again() {
+        let input = parse(json!({
+            "name": "chain",
+            "head_user_contains": "查一下天气",
+            "tool_round": 1,
+            "tool_calls": [{ "name": "fl_bash", "arguments": { "cmd": "ls" } }],
+            "stop_kind": "tool_calls",
+            "delay_ms": 10,
+        }));
+        let text = serde_json::to_string(&input).expect("RuleInput 应能序列化");
+        let back = parse(serde_json::from_str(&text).expect("导出的 JSON 应能解析"));
+        assert_eq!(back.name, "chain");
+        assert_eq!(back.tool_round, 1);
+        assert_eq!(back.tool_calls[0].name, "fl_bash");
+        assert_eq!(back.stop_kind, "tool_calls");
+        assert_eq!(back.delay_ms, 10);
     }
 
     #[test]

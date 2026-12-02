@@ -74,9 +74,7 @@ pub async fn list_enabled(db: &Db) -> Result<Vec<Rule>> {
     Ok(rules)
 }
 
-/// 按 id 取单条, 不存在返回 404
-pub async fn get(db: &Db, id: i64) -> Result<Rule> {
-    let conn = db.conn().await;
+async fn select_rule(conn: &Connection, id: i64) -> Result<Rule> {
     let sql = format!("SELECT {COLUMNS} FROM rules WHERE id = ?");
     let mut rows = conn.query(sql, turso::params![id]).await?;
 
@@ -84,6 +82,12 @@ pub async fn get(db: &Db, id: i64) -> Result<Rule> {
         Some(row) => row_to_rule(&row),
         None => Err(AppError::not_found(format!("规则 {id} 不存在"))),
     }
+}
+
+/// 按 id 取单条, 不存在返回 404
+pub async fn get(db: &Db, id: i64) -> Result<Rule> {
+    let conn = db.conn().await;
+    select_rule(&conn, id).await
 }
 
 async fn last_insert_id(conn: &Connection) -> Result<i64> {
@@ -96,12 +100,7 @@ async fn last_insert_id(conn: &Connection) -> Result<i64> {
     }
 }
 
-/// 新建规则
-pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
-    input.validate()?;
-    let now = utils::timestamp();
-    let conn = db.conn().await;
-
+async fn insert_rule(conn: &Connection, input: &RuleInput, now: i64) -> Result<i64> {
     conn.execute(
         "INSERT INTO rules (name, enabled, priority, protocol, model_pattern, user_contains, \
         head_user_contains, tool_round, last_tool_name, message_count_min, message_count_max, \
@@ -134,13 +133,55 @@ pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
     )
     .await?;
 
-    let id = last_insert_id(&conn).await?;
-    let sql = format!("SELECT {COLUMNS} FROM rules WHERE id = ?");
-    let mut rows = conn.query(sql, turso::params![id]).await?;
-    match rows.next().await? {
-        Some(row) => row_to_rule(&row),
-        None => Err(AppError::Db(format!("规则 {id} 写入后无法读回"))),
+    last_insert_id(conn).await
+}
+
+/// 新建规则
+pub async fn create(db: &Db, input: &RuleInput) -> Result<Rule> {
+    input.validate()?;
+    let now = utils::timestamp();
+    let conn = db.conn().await;
+    let id = insert_rule(&conn, input, now).await?;
+    select_rule(&conn, id).await
+}
+
+/// 批量新建规则, 全部校验通过后在同一事务里写入
+pub async fn create_many(db: &Db, inputs: &[RuleInput]) -> Result<Vec<Rule>> {
+    for input in inputs {
+        input.validate()?;
     }
+    if inputs.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let now = utils::timestamp();
+    let conn = db.conn().await;
+    conn.execute("BEGIN", turso::params![]).await?;
+
+    let mut ids = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        match insert_rule(&conn, input, now).await {
+            Ok(id) => ids.push(id),
+            Err(err) => {
+                let _ = conn.execute("ROLLBACK", turso::params![]).await;
+                return Err(err);
+            }
+        }
+    }
+
+    let mut created = Vec::with_capacity(ids.len());
+    for id in ids {
+        match select_rule(&conn, id).await {
+            Ok(rule) => created.push(rule),
+            Err(err) => {
+                let _ = conn.execute("ROLLBACK", turso::params![]).await;
+                return Err(err);
+            }
+        }
+    }
+
+    conn.execute("COMMIT", turso::params![]).await?;
+    Ok(created)
 }
 
 /// 全量更新规则

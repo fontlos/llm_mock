@@ -82,7 +82,7 @@ pub fn stream_body(res: &mut Response, events: Vec<String>, interval: Duration) 
     });
 }
 
-/// 请求头转成 (名称, 值) 列表, 供规则匹配使用, 避免 engine 依赖 salvo 类型
+/// 请求头转成 (名称, 值) 列表
 pub fn request_headers(req: &Request) -> Vec<(String, String)> {
     req.headers()
         .iter()

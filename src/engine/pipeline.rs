@@ -2,7 +2,6 @@
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::db::models::Rule;
 use crate::db::{Db, rules};
@@ -10,6 +9,7 @@ use crate::engine::matching::rule_matches;
 use crate::engine::template;
 use crate::error::{AppError, Result};
 use crate::protocol::ir::{ChatInput, ChatOutput, Protocol, StopKind, ToolCall};
+use crate::utils;
 
 /// 选出第一条满足条件的启用规则, 无命中返回 None.
 pub async fn pick_rule(
@@ -24,17 +24,11 @@ pub async fn pick_rule(
         .find(|rule| rule_matches(rule, protocol, input, headers)))
 }
 
-/// 工具调用序号的进程级种子, 保证跨请求唯一
-fn tool_call_seed() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos() as u64)
-        .unwrap_or(1)
-}
+static SEQ: OnceLock<AtomicU64> = OnceLock::new();
 
 fn next_tool_call_seq() -> u64 {
-    static SEQ: OnceLock<AtomicU64> = OnceLock::new();
-    SEQ.get_or_init(|| AtomicU64::new(tool_call_seed()))
+    let seed = utils::timestamp() as u64;
+    SEQ.get_or_init(|| AtomicU64::new(seed))
         .fetch_add(1, Ordering::Relaxed)
 }
 

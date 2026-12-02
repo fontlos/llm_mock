@@ -1,35 +1,40 @@
 //! 为请求匹配规则构造响应
 
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use crate::db::models::Rule;
 use crate::db::{Db, rules};
-use crate::engine::matching::glob_match;
+use crate::engine::matching::rule_matches;
 use crate::error::Result;
 use crate::protocol::ir::{ChatInput, ChatOutput, Protocol, StopKind, ToolCall};
-use crate::utils;
 
 /// 选出第一条满足条件的启用规则, 无命中返回 None.
-pub async fn pick_rule(db: &Db, protocol: Protocol, input: &ChatInput) -> Result<Option<Rule>> {
+pub async fn pick_rule(
+    db: &Db,
+    protocol: Protocol,
+    input: &ChatInput,
+    headers: &[(String, String)],
+) -> Result<Option<Rule>> {
     let enabled_rules = rules::list_enabled(db).await?;
-    Ok(enabled_rules.into_iter().find(|rule| {
-        protocol_matches(&rule.protocol, protocol)
-            && glob_match(&rule.model_pattern, &input.model)
-            && user_matches(&rule.user_contains, input)
-    }))
+    Ok(enabled_rules
+        .into_iter()
+        .find(|rule| rule_matches(rule, protocol, input, headers)))
 }
 
-fn protocol_matches(rule_protocol: &str, actual: Protocol) -> bool {
-    rule_protocol == "any" || rule_protocol == actual.as_str()
+/// 工具调用序号的进程级种子, 保证跨请求唯一
+fn tool_call_seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as u64)
+        .unwrap_or(1)
 }
 
-fn user_matches(needle: &str, input: &ChatInput) -> bool {
-    let needle = needle.trim();
-    if needle.is_empty() {
-        return true;
-    }
-    input
-        .messages
-        .iter()
-        .any(|message| message.text.contains(needle))
+fn next_tool_call_seq() -> u64 {
+    static SEQ: OnceLock<AtomicU64> = OnceLock::new();
+    SEQ.get_or_init(|| AtomicU64::new(tool_call_seed()))
+        .fetch_add(1, Ordering::Relaxed)
 }
 
 /// 把规则转成统一输出. 无命中时给一条可识别的默认回复.
@@ -38,15 +43,14 @@ pub fn rule_to_output(rule: Option<&Rule>, input: &ChatInput) -> ChatOutput {
 
     match rule {
         Some(rule) => {
+            let seq = next_tool_call_seq();
             let tool_calls = rule
                 .tool_calls
                 .iter()
                 .enumerate()
                 .map(|(index, spec)| ToolCall {
-                    // TODO: 这应该只会在多轮会话完成前的调试中遇到, 完成多轮会话后可以看看能否移除
-                    // 固定 id 会导致同一会话中第二次工具调用被 Agent 框架当成重复事件丢弃
-                    // 加入时间戳增加稳定性, 提高可复现性
-                    id: format!("call_mock_{index}_{}", utils::timestamp()),
+                    // 序号做种子加自增, 同一秒内的多轮也不会重复; 固定 id 会被框架当成重复事件
+                    id: format!("call_mock_{seq}_{index}"),
                     name: spec.name.clone(),
                     arguments: normalize_arguments(&spec.arguments),
                 })
@@ -66,9 +70,10 @@ pub fn rule_to_output(rule: Option<&Rule>, input: &ChatInput) -> ChatOutput {
         }
         None => {
             let text = format!(
-                "[llm-mock] 未命中任何规则 (model={}, messages={})",
+                "[llm-mock] 未命中任何规则 (model={}, messages={}, tool_round={})",
                 input.model,
-                input.messages.len()
+                input.messages.len(),
+                input.completed_tool_rounds()
             );
             ChatOutput {
                 completion_tokens: ChatOutput::estimate_tokens(&text),
@@ -101,4 +106,88 @@ fn prompt_len(input: &ChatInput) -> usize {
         .map(|message| message.text.len())
         .sum();
     ChatOutput::estimate_tokens(system) + body.div_ceil(4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::models::ToolCallSpec;
+    use crate::protocol::ir::Message;
+    use serde_json::json;
+
+    #[test]
+    fn tool_call_seq_is_unique() {
+        assert_ne!(next_tool_call_seq(), next_tool_call_seq());
+    }
+
+    #[test]
+    fn fallback_reports_tool_round() {
+        let input = ChatInput {
+            model: "gpt-4o".to_string(),
+            messages: vec![
+                Message {
+                    role: "assistant".to_string(),
+                    tool_calls: vec![ToolCall {
+                        id: "call_1".to_string(),
+                        name: "fl_bash".to_string(),
+                        arguments: json!({}),
+                    }],
+                    ..Message::default()
+                },
+                Message {
+                    role: "tool".to_string(),
+                    tool_call_id: Some("call_1".to_string()),
+                    ..Message::default()
+                },
+            ],
+            ..ChatInput::default()
+        };
+        let output = rule_to_output(None, &input);
+        assert!(output.text.contains("tool_round=1"));
+        assert_eq!(output.stop_kind, StopKind::Stop);
+    }
+
+    #[test]
+    fn rule_tool_calls_get_unique_ids() {
+        let rule = Rule {
+            id: 1,
+            name: "r".to_string(),
+            enabled: true,
+            priority: 0,
+            protocol: "any".to_string(),
+            model_pattern: "*".to_string(),
+            user_contains: String::new(),
+            head_user_contains: String::new(),
+            tool_round: -1,
+            last_tool_name: String::new(),
+            message_count_min: 0,
+            message_count_max: -1,
+            headers_contains: "{}".to_string(),
+            response_text: String::new(),
+            reasoning_text: String::new(),
+            tool_calls: vec![
+                ToolCallSpec {
+                    name: "first".to_string(),
+                    arguments: json!({}),
+                },
+                ToolCallSpec {
+                    name: "second".to_string(),
+                    arguments: json!({}),
+                },
+            ],
+            stop_kind: "tool_calls".to_string(),
+            delay_ms: 0,
+            error_status: 0,
+            error_message: String::new(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        let input = ChatInput {
+            model: "gpt-4o".to_string(),
+            ..ChatInput::default()
+        };
+        let output = rule_to_output(Some(&rule), &input);
+        assert_eq!(output.tool_calls.len(), 2);
+        assert_ne!(output.tool_calls[0].id, output.tool_calls[1].id);
+    }
 }

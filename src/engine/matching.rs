@@ -1,5 +1,91 @@
 //! 简单 glob 匹配, 只支持 '*' (任意长度) 与 '?' (单字符), 避免引入正则依赖.
 
+use crate::db::models::Rule;
+use crate::protocol::ir::{ChatInput, Protocol};
+
+/// 判断规则是否命中请求, 所有已设置的条件之间是 AND 关系.
+pub fn rule_matches(
+    rule: &Rule,
+    protocol: Protocol,
+    input: &ChatInput,
+    headers: &[(String, String)],
+) -> bool {
+    protocol_matches(&rule.protocol, protocol)
+        && glob_match(&rule.model_pattern, &input.model)
+        && user_matches(&rule.user_contains, input)
+        && head_user_matches(&rule.head_user_contains, input)
+        && round_matches(rule.tool_round, input)
+        && last_tool_matches(&rule.last_tool_name, input)
+        && message_count_matches(rule, input)
+        && headers_match(&rule.headers_contains, headers)
+}
+
+fn protocol_matches(rule_protocol: &str, actual: Protocol) -> bool {
+    rule_protocol == "any" || rule_protocol == actual.as_str()
+}
+
+fn user_matches(needle: &str, input: &ChatInput) -> bool {
+    let needle = needle.trim();
+    if needle.is_empty() {
+        return true;
+    }
+    input
+        .messages
+        .iter()
+        .any(|message| message.text.contains(needle))
+}
+
+fn head_user_matches(needle: &str, input: &ChatInput) -> bool {
+    let needle = needle.trim();
+    if needle.is_empty() {
+        return true;
+    }
+    input
+        .head_user_text()
+        .is_some_and(|text| text.contains(needle))
+}
+
+fn round_matches(expected: i64, input: &ChatInput) -> bool {
+    expected < 0 || usize::try_from(expected).ok() == Some(input.completed_tool_rounds())
+}
+
+fn last_tool_matches(pattern: &str, input: &ChatInput) -> bool {
+    let pattern = pattern.trim();
+    if pattern.is_empty() {
+        return true;
+    }
+    input
+        .last_tool_name()
+        .is_some_and(|name| glob_match(pattern, name))
+}
+
+fn message_count_matches(rule: &Rule, input: &ChatInput) -> bool {
+    let count = i64::try_from(input.messages.len()).unwrap_or(i64::MAX);
+    count >= rule.message_count_min
+        && (rule.message_count_max < 0 || count <= rule.message_count_max)
+}
+
+fn headers_match(condition: &str, headers: &[(String, String)]) -> bool {
+    let condition = condition.trim();
+    if condition.is_empty() || condition == "{}" {
+        return true;
+    }
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(condition) else {
+        return false;
+    };
+    let Some(expected) = value.as_object() else {
+        return false;
+    };
+    expected.iter().all(|(name, value)| {
+        let Some(value) = value.as_str() else {
+            return false;
+        };
+        headers.iter().any(|(header_name, header_value)| {
+            header_name.eq_ignore_ascii_case(name) && header_value.contains(value)
+        })
+    })
+}
+
 /// 大小写不敏感的 glob 匹配.
 pub fn glob_match(pattern: &str, value: &str) -> bool {
     let pattern: Vec<char> = pattern.to_lowercase().chars().collect();
@@ -35,7 +121,70 @@ pub fn glob_match(pattern: &str, value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::glob_match;
+    use super::{glob_match, rule_matches};
+    use crate::db::models::Rule;
+    use crate::protocol::ir::{ChatInput, Message, Protocol, ToolCall};
+    use serde_json::json;
+
+    fn rule() -> Rule {
+        Rule {
+            id: 1,
+            name: "r".to_string(),
+            enabled: true,
+            priority: 0,
+            protocol: "any".to_string(),
+            model_pattern: "*".to_string(),
+            user_contains: String::new(),
+            head_user_contains: String::new(),
+            tool_round: -1,
+            last_tool_name: String::new(),
+            message_count_min: 0,
+            message_count_max: -1,
+            headers_contains: "{}".to_string(),
+            response_text: String::new(),
+            reasoning_text: String::new(),
+            tool_calls: Vec::new(),
+            stop_kind: "stop".to_string(),
+            delay_ms: 0,
+            error_status: 0,
+            error_message: String::new(),
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn message(role: &str, text: &str) -> Message {
+        Message {
+            role: role.to_string(),
+            text: text.to_string(),
+            ..Message::default()
+        }
+    }
+
+    fn chain_input(round: usize) -> ChatInput {
+        let mut messages = vec![message("user", "链头任务")];
+        for index in 0..round {
+            messages.push(Message {
+                role: "assistant".to_string(),
+                tool_calls: vec![ToolCall {
+                    id: format!("call_{index}"),
+                    name: "fl_bash".to_string(),
+                    arguments: json!({}),
+                }],
+                ..Message::default()
+            });
+            messages.push(Message {
+                role: "user".to_string(),
+                tool_call_id: Some(format!("call_{index}")),
+                ..Message::default()
+            });
+        }
+        ChatInput {
+            model: "gpt-4o".to_string(),
+            messages,
+            ..ChatInput::default()
+        }
+    }
 
     #[test]
     fn matches_wildcards() {
@@ -45,5 +194,60 @@ mod tests {
         assert!(!glob_match("gpt-4*", "claude-3"));
         assert!(glob_match("", ""));
         assert!(!glob_match("", "x"));
+    }
+
+    #[test]
+    fn matches_head_only() {
+        let mut input = chain_input(0);
+        input
+            .messages
+            .push(message("tool", "链头任务 出现在工具结果里"));
+        let mut rule = rule();
+        rule.head_user_contains = "链头任务".to_string();
+        assert!(rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+
+        rule.head_user_contains = "工具结果".to_string();
+        assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+    }
+
+    #[test]
+    fn matches_tool_round_and_last_tool() {
+        let input = chain_input(2);
+        let mut rule = rule();
+        rule.tool_round = 2;
+        rule.last_tool_name = "fl_*".to_string();
+        assert!(rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+
+        rule.tool_round = 1;
+        assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+        rule.tool_round = 2;
+        rule.last_tool_name = "other".to_string();
+        assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+    }
+
+    #[test]
+    fn matches_message_count_and_headers() {
+        let input = chain_input(1);
+        let headers = vec![
+            ("X-Trace".to_string(), "abc-123".to_string()),
+            ("Content-Type".to_string(), "application/json".to_string()),
+        ];
+        let mut rule = rule();
+        rule.message_count_min = 3;
+        rule.message_count_max = 3;
+        rule.headers_contains = r#"{"x-trace":"abc","content-type":"json"}"#.to_string();
+        assert!(rule_matches(&rule, Protocol::OpenAi, &input, &headers));
+
+        rule.headers_contains = r#"{"x-trace":"missing"}"#.to_string();
+        assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &headers));
+    }
+
+    #[test]
+    fn protocol_is_part_of_match() {
+        let input = chain_input(0);
+        let mut rule = rule();
+        rule.protocol = "anthropic".to_string();
+        assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+        assert!(rule_matches(&rule, Protocol::Anthropic, &input, &[]));
     }
 }

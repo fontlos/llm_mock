@@ -80,6 +80,19 @@ pub fn stream_body(res: &mut Response, events: Vec<String>, interval: Duration) 
     });
 }
 
+/// 请求头转成 (名称, 值) 列表, 供规则匹配使用, 避免 engine 依赖 salvo 类型
+pub fn request_headers(req: &Request) -> Vec<(String, String)> {
+    req.headers()
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.as_str().to_string(),
+                value.to_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect()
+}
+
 /// 读取并解析 JSON 请求体
 pub async fn parse_body<T: DeserializeOwned>(req: &mut Request) -> Result<T> {
     let bytes = req.payload().await.map_err(|err| match err {

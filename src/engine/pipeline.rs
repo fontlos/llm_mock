@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::db::models::Rule;
 use crate::db::{Db, rules};
 use crate::engine::matching::rule_matches;
+use crate::engine::template;
 use crate::error::{AppError, Result};
 use crate::protocol::ir::{ChatInput, ChatOutput, Protocol, StopKind, ToolCall};
 
@@ -74,15 +75,16 @@ pub fn rule_to_output(rule: Option<&Rule>, input: &ChatInput) -> ChatOutput {
                     // 序号做种子加自增, 同一秒内的多轮也不会重复; 固定 id 会被框架当成重复事件
                     id: format!("call_mock_{seq}_{index}"),
                     name: spec.name.clone(),
-                    arguments: normalize_arguments(&spec.arguments),
+                    arguments: template::render_json(&normalize_arguments(&spec.arguments), input),
                 })
                 .collect::<Vec<_>>();
             let stop_kind = StopKind::parse(&rule.stop_kind);
-            let reasoning = rule.reasoning_text.clone();
-            let completion_tokens = ChatOutput::estimate_tokens(&rule.response_text)
-                + ChatOutput::estimate_tokens(&reasoning);
+            let text = template::render(&rule.response_text, input);
+            let reasoning = template::render(&rule.reasoning_text, input);
+            let completion_tokens =
+                ChatOutput::estimate_tokens(&text) + ChatOutput::estimate_tokens(&reasoning);
             ChatOutput {
-                text: rule.response_text.clone(),
+                text,
                 reasoning,
                 completion_tokens,
                 tool_calls,
@@ -217,6 +219,32 @@ mod tests {
         let output = rule_to_output(Some(&rule), &input);
         assert_eq!(output.tool_calls.len(), 2);
         assert_ne!(output.tool_calls[0].id, output.tool_calls[1].id);
+    }
+
+    #[test]
+    fn rule_output_renders_templates() {
+        let mut rule = base_rule();
+        rule.response_text = "model={{model}}".to_string();
+        rule.reasoning_text = "{{last_user}}".to_string();
+        rule.tool_calls = vec![ToolCallSpec {
+            name: "search".to_string(),
+            arguments: json!({ "query": "{{last_user}}" }),
+        }];
+        rule.stop_kind = "tool_calls".to_string();
+        let input = ChatInput {
+            model: "gpt-4o".to_string(),
+            messages: vec![Message {
+                role: "user".to_string(),
+                text: "你好".to_string(),
+                ..Message::default()
+            }],
+            ..ChatInput::default()
+        };
+
+        let output = rule_to_output(Some(&rule), &input);
+        assert_eq!(output.text, "model=gpt-4o");
+        assert_eq!(output.reasoning, "你好");
+        assert_eq!(output.tool_calls[0].arguments["query"], "你好");
     }
 
     #[test]

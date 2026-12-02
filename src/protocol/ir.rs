@@ -94,8 +94,6 @@ impl ChatInput {
     }
 
     /// 最后一条真正的 user 消息文本, 用于模板变量
-    // TODO: 模板变量提交后开始使用, 届时移除 allow. 替换条件: 阶段五模板变量落地.
-    #[allow(dead_code)]
     pub fn last_user_text(&self) -> Option<&str> {
         self.messages
             .iter()

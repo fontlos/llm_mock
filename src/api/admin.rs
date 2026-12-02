@@ -76,7 +76,7 @@ pub async fn export(res: &mut Response) {
         let all_rules = rules::list(&app.db).await?;
         let inputs = all_rules.iter().map(RuleInput::from).collect::<Vec<_>>();
         Ok(json!({
-            "version": 1,
+            "version": 2,
             "rules": inputs,
         }))
     })

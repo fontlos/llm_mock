@@ -88,10 +88,13 @@ pub fn rule_to_output(rule: Option<&Rule>, input: &ChatInput) -> ChatOutput {
         }
         None => {
             let text = format!(
-                "[llm-mock] 未命中任何规则 (model={}, messages={}, tool_round={})",
+                "[llm-mock] 未命中任何规则 (model={}, messages={}, turn={}, step={})",
                 input.model,
                 input.messages.len(),
-                input.completed_tool_rounds()
+                input
+                    .current_turn_index()
+                    .map_or_else(|| "-".to_string(), |turn| turn.to_string()),
+                input.step_index()
             );
             ChatOutput {
                 completion_tokens: ChatOutput::estimate_tokens(&text),
@@ -141,9 +144,10 @@ mod tests {
             priority: 0,
             protocol: "any".to_string(),
             model_pattern: "*".to_string(),
-            user_contains: String::new(),
+            last_user_contains: String::new(),
             head_user_contains: String::new(),
-            tool_round: -1,
+            turn_index: -1,
+            step_index: -1,
             last_tool_name: String::new(),
             message_count_min: 0,
             message_count_max: -1,
@@ -166,10 +170,15 @@ mod tests {
     }
 
     #[test]
-    fn fallback_reports_tool_round() {
+    fn fallback_reports_turn_and_step() {
         let input = ChatInput {
             model: "gpt-4o".to_string(),
             messages: vec![
+                Message {
+                    role: "user".to_string(),
+                    text: "查一下天气".to_string(),
+                    ..Message::default()
+                },
                 Message {
                     role: "assistant".to_string(),
                     tool_calls: vec![ToolCall {
@@ -188,7 +197,8 @@ mod tests {
             ..ChatInput::default()
         };
         let output = rule_to_output(None, &input);
-        assert!(output.text.contains("tool_round=1"));
+        assert!(output.text.contains("turn=0"));
+        assert!(output.text.contains("step=1"));
         assert_eq!(output.stop_kind, StopKind::Stop);
     }
 

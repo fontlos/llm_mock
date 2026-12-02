@@ -102,12 +102,64 @@ impl ChatInput {
             .map(|message| message.text.as_str())
     }
 
-    /// 已完成的工具轮次: 每个 assistant 工具调用消息后面出现工具结果算一轮
-    pub fn completed_tool_rounds(&self) -> usize {
+    /// 当前用户轮次, 0 开始; 没有 user 文本时返回 None
+    pub fn current_turn_index(&self) -> Option<usize> {
+        let start = self.current_turn_start()?;
+        let turns = self.messages[..=start]
+            .iter()
+            .filter(|message| message.is_user_text())
+            .count();
+        Some(turns.saturating_sub(1))
+    }
+
+    /// 当前用户轮次内已完成的工具步数, 新一轮从 0 开始
+    pub fn step_index(&self) -> usize {
+        let Some(start) = self.current_turn_start() else {
+            return 0;
+        };
+        self.tool_rounds_after(start)
+    }
+
+    /// 上一步执行的工具名, 只在本轮内回溯, 避免读到上一轮的工具
+    pub fn last_tool_name(&self) -> Option<&str> {
+        let start = self.current_turn_start()?;
+        for (index, message) in self.messages.iter().enumerate().rev() {
+            if index <= start {
+                break;
+            }
+            if !message.is_tool_result() {
+                continue;
+            }
+            let mut previous_calls = self.messages[start + 1..index]
+                .iter()
+                .rev()
+                .flat_map(|item| item.tool_calls.iter().rev());
+            if let Some(id) = message.tool_call_id.as_deref() {
+                if let Some(call) = previous_calls.find(|call| call.id.as_str() == id) {
+                    return Some(call.name.as_str());
+                }
+            } else if let Some(call) = previous_calls.next() {
+                return Some(call.name.as_str());
+            }
+        }
+        None
+    }
+
+    /// 最后一条真正的 user 文本在 messages 中的下标
+    fn current_turn_start(&self) -> Option<usize> {
+        self.messages
+            .iter()
+            .rposition(|message| message.is_user_text())
+    }
+
+    /// 指定轮次起点之后, 已有工具结果的 assistant 工具调用消息数
+    fn tool_rounds_after(&self, start: usize) -> usize {
         self.messages
             .iter()
             .enumerate()
+            .skip(start + 1)
             .filter(|(index, message)| {
+                let index = *index;
                 if message.tool_calls.is_empty() {
                     return false;
                 }
@@ -121,27 +173,6 @@ impl ChatInput {
                     })
             })
             .count()
-    }
-
-    /// 上一步执行的工具名, 通过工具结果回溯对应的工具调用
-    pub fn last_tool_name(&self) -> Option<&str> {
-        for (index, message) in self.messages.iter().enumerate().rev() {
-            if !message.is_tool_result() {
-                continue;
-            }
-            let mut previous_calls = self.messages[..index]
-                .iter()
-                .rev()
-                .flat_map(|item| item.tool_calls.iter().rev());
-            if let Some(id) = message.tool_call_id.as_deref() {
-                if let Some(call) = previous_calls.find(|call| call.id.as_str() == id) {
-                    return Some(call.name.as_str());
-                }
-            } else if let Some(call) = previous_calls.next() {
-                return Some(call.name.as_str());
-            }
-        }
-        None
     }
 }
 
@@ -221,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_completed_tool_rounds() {
+    fn counts_turn_and_step_in_current_turn() {
         let input = ChatInput {
             messages: vec![
                 text_message("user", "开始"),
@@ -253,14 +284,41 @@ mod tests {
             ],
             ..ChatInput::default()
         };
-        assert_eq!(input.completed_tool_rounds(), 2);
+        assert_eq!(input.current_turn_index(), Some(0));
+        assert_eq!(input.step_index(), 2);
         assert_eq!(input.last_tool_name(), Some("second"));
+    }
+
+    #[test]
+    fn new_user_turn_resets_step_and_hides_previous_tool() {
+        let input = ChatInput {
+            messages: vec![
+                text_message("user", "第一轮"),
+                Message {
+                    role: "assistant".to_string(),
+                    tool_calls: vec![tool_call("call_1", "first")],
+                    ..Message::default()
+                },
+                Message {
+                    role: "tool".to_string(),
+                    tool_call_id: Some("call_1".to_string()),
+                    ..Message::default()
+                },
+                text_message("assistant", "第一轮结束"),
+                text_message("user", "第二轮"),
+            ],
+            ..ChatInput::default()
+        };
+        assert_eq!(input.current_turn_index(), Some(1));
+        assert_eq!(input.step_index(), 0);
+        assert_eq!(input.last_tool_name(), None);
     }
 
     #[test]
     fn last_tool_name_uses_result_id() {
         let input = ChatInput {
             messages: vec![
+                text_message("user", "开始"),
                 Message {
                     role: "assistant".to_string(),
                     tool_calls: vec![tool_call("call_a", "alpha"), tool_call("call_b", "beta")],

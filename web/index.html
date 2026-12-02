@@ -24,6 +24,13 @@
       <section class="mb-4 flex items-center justify-between">
         <h2 class="text-base font-medium">规则列表</h2>
         <div class="flex gap-2">
+          <button id="btn-export" class="rounded border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800">
+            导出
+          </button>
+          <button id="btn-import" class="rounded border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800">
+            导入
+          </button>
+          <input id="import-file" type="file" accept="application/json,.json" class="hidden" />
           <button id="btn-refresh" class="rounded border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800">
             刷新
           </button>
@@ -33,7 +40,7 @@
         </div>
       </section>
 
-      <section class="overflow-hidden rounded-lg border border-slate-800">
+      <section class="overflow-x-auto rounded-lg border border-slate-800">
         <table class="w-full text-left text-sm">
           <thead class="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
             <tr>
@@ -43,6 +50,7 @@
               <th class="px-3 py-2">模型</th>
               <th class="px-3 py-2">优先级</th>
               <th class="px-3 py-2">启用</th>
+              <th class="px-3 py-2">场景</th>
               <th class="px-3 py-2">操作</th>
             </tr>
           </thead>
@@ -134,6 +142,42 @@
           <label class="col-span-2 text-xs text-slate-400">
             消息包含 (留空表示不限)
             <input id="f-user-contains" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="col-span-2 text-xs text-slate-400">
+            链头包含 (只匹配第一条 user 消息, 留空表示不限)
+            <input id="f-head-user-contains" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="text-xs text-slate-400">
+            工具轮次 (-1 表示不限)
+            <input id="f-tool-round" type="number" value="-1" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="text-xs text-slate-400">
+            上一步工具名 (glob, 留空表示不限)
+            <input id="f-last-tool-name" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="text-xs text-slate-400">
+            消息数下限
+            <input id="f-message-count-min" type="number" value="0" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="text-xs text-slate-400">
+            消息数上限 (-1 表示不限)
+            <input id="f-message-count-max" type="number" value="-1" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="col-span-2 text-xs text-slate-400">
+            请求头匹配 (JSON 对象, 全部包含才命中, 留空表示不限)
+            <textarea id="f-headers-contains" rows="2" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 font-mono text-xs" placeholder='{"X-Scenario":"chain-a"}'>{}</textarea>
+          </label>
+          <label class="text-xs text-slate-400">
+            延迟毫秒
+            <input id="f-delay-ms" type="number" value="0" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="text-xs text-slate-400">
+            错误状态码 (0 表示不注入)
+            <input id="f-error-status" type="number" value="0" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
+          </label>
+          <label class="col-span-2 text-xs text-slate-400">
+            注入错误消息 (留空使用默认文案)
+            <input id="f-error-message" class="mt-1 w-full rounded bg-slate-800 px-3 py-2 text-sm" />
           </label>
           <label class="col-span-2 text-xs text-slate-400">
             思考内容 (可选)

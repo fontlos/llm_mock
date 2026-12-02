@@ -316,14 +316,29 @@ pub fn render_stream(input: &ChatInput, output: &ChatOutput, chunk_size: usize) 
 }
 
 /// Anthropic 协议的错误响应
-pub fn render_error(res: &mut Response, err: &AppError) {
-    let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let error_type = match err {
+fn error_type(err: &AppError) -> &'static str {
+    match err {
         AppError::BadRequest(_) => "invalid_request_error",
         AppError::NotFound(_) => "not_found_error",
         AppError::Payload(_) => "request_too_large",
         AppError::Db(_) => "api_error",
-    };
+        AppError::Injected(status, _) => match status {
+            400 => "invalid_request_error",
+            401 => "authentication_error",
+            403 => "permission_error",
+            404 => "not_found_error",
+            413 => "request_too_large",
+            429 => "rate_limit_error",
+            529 => "overloaded_error",
+            500..=599 => "api_error",
+            _ => "invalid_request_error",
+        },
+    }
+}
+
+pub fn render_error(res: &mut Response, err: &AppError) {
+    let status = StatusCode::from_u16(err.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let error_type = error_type(err);
     let error = json!({
         "type": "error",
         "error": {"type": error_type, "message": err.message()},
@@ -538,5 +553,16 @@ mod tests {
             assert_ne!(value["delta"]["type"], "thinking_delta");
             assert_ne!(value["delta"]["type"], "signature_delta");
         }
+    }
+
+    #[test]
+    fn injected_statuses_map_to_error_types() {
+        assert_eq!(
+            error_type(&AppError::injected(413, "")),
+            "request_too_large"
+        );
+        assert_eq!(error_type(&AppError::injected(529, "")), "overloaded_error");
+        assert_eq!(error_type(&AppError::injected(429, "")), "rate_limit_error");
+        assert_eq!(error_type(&AppError::injected(503, "")), "api_error");
     }
 }

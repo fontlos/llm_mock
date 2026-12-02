@@ -14,6 +14,8 @@ pub enum AppError {
     Payload(String),
     /// 数据库或内部错误, 500
     Db(String),
+    /// 规则注入的错误, 状态码由规则指定
+    Injected(u16, String),
 }
 
 pub type Result<T> = std::result::Result<T, AppError>;
@@ -35,6 +37,11 @@ impl AppError {
         Self::Db(message.into())
     }
 
+    /// 规则注入的错误, status 由调用方保证在 400..=599
+    pub fn injected(status: u16, message: impl Into<String>) -> Self {
+        Self::Injected(status, message.into())
+    }
+
     /// 对应的 HTTP 状态码
     pub fn status(&self) -> u16 {
         match self {
@@ -42,6 +49,7 @@ impl AppError {
             Self::NotFound(_) => 404,
             Self::Payload(_) => 413,
             Self::Db(_) => 500,
+            Self::Injected(status, _) => *status,
         }
     }
 
@@ -50,7 +58,8 @@ impl AppError {
             Self::BadRequest(message)
             | Self::NotFound(message)
             | Self::Payload(message)
-            | Self::Db(message) => message,
+            | Self::Db(message)
+            | Self::Injected(_, message) => message,
         }
     }
 }

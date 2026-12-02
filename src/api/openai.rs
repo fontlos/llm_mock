@@ -86,6 +86,24 @@ pub async fn chat_completions(req: &mut Request, res: &mut Response) {
         }
     };
 
+    // 延迟与错误注入
+    if let Some(rule) = rule.as_ref() {
+        engine::apply_delay(rule).await;
+        if let Some(err) = engine::injected_error(rule) {
+            logs::record_rule_error(
+                app,
+                Protocol::OpenAi,
+                &input,
+                rule,
+                err.status(),
+                started.elapsed(),
+                err.message(),
+            )
+            .await;
+            return openai::render_error(res, &err);
+        }
+    }
+
     // 执行规则
     let output = engine::rule_to_output(rule.as_ref(), &input);
     if input.stream {

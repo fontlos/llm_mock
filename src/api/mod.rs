@@ -31,6 +31,8 @@ pub fn router(max_body: usize) -> Router {
                 .get(admin::list)
                 .post(admin::create),
         )
+        .push(Router::with_path("api/rules/export").get(admin::export))
+        .push(Router::with_path("api/rules/import").post(admin::import))
         .push(
             Router::with_path("api/rules/{id}")
                 .get(admin::get_one)

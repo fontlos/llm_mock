@@ -1,6 +1,7 @@
 //! /api/* 管理接口
 
 use salvo::prelude::*;
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::db::models::{RuleInput, RulePatch};
@@ -47,6 +48,62 @@ pub async fn clear_logs(res: &mut Response) {
     with_db(res, |app| async move {
         let deleted = logs::clear(&app.db).await?;
         Ok(json!({ "deleted": deleted }))
+    })
+    .await;
+}
+
+/// 导入文件, 支持 `{"rules": [...]}` 与裸数组两种形式
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum ImportPayload {
+    Wrapped { rules: Vec<RuleInput> },
+    Bare(Vec<RuleInput>),
+}
+
+impl ImportPayload {
+    fn into_rules(self) -> Vec<RuleInput> {
+        match self {
+            Self::Wrapped { rules } => rules,
+            Self::Bare(rules) => rules,
+        }
+    }
+}
+
+/// 导出全部规则
+#[handler]
+pub async fn export(res: &mut Response) {
+    with_db(res, |app| async move {
+        let all_rules = rules::list(&app.db).await?;
+        let inputs = all_rules.iter().map(RuleInput::from).collect::<Vec<_>>();
+        Ok(json!({
+            "version": 1,
+            "rules": inputs,
+        }))
+    })
+    .await;
+}
+
+/// 导入规则, 逐条校验后批量写入
+#[handler]
+pub async fn import(req: &mut Request, res: &mut Response) {
+    let payload = match parse_body::<ImportPayload>(req).await {
+        Ok(payload) => payload,
+        Err(err) => return render_error(res, &err),
+    };
+    let inputs = payload.into_rules();
+    for (index, input) in inputs.iter().enumerate() {
+        if let Err(err) = input.validate() {
+            let err =
+                AppError::bad_request(format!("第 {} 条规则不合法: {}", index + 1, err.message()));
+            return render_error(res, &err);
+        }
+    }
+    with_db(res, move |app| async move {
+        let created = rules::create_many(&app.db, &inputs).await?;
+        Ok(json!({
+            "imported": created.len(),
+            "rules": created,
+        }))
     })
     .await;
 }

@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS meta (
 "#;
 
 /// 当前 schema 版本
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 /// 迁移 version 必须严格递增
 pub const MIGRATIONS: &[Migration] = &[
@@ -78,6 +78,14 @@ ALTER TABLE rules ADD COLUMN headers_contains TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE rules ADD COLUMN delay_ms INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE rules ADD COLUMN error_status INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE rules ADD COLUMN error_message TEXT NOT NULL DEFAULT '';
+"#,
+    },
+    Migration {
+        version: 5,
+        sql: r#"
+ALTER TABLE rules RENAME COLUMN user_contains TO last_user_contains;
+ALTER TABLE rules RENAME COLUMN tool_round TO step_index;
+ALTER TABLE rules ADD COLUMN turn_index INTEGER NOT NULL DEFAULT -1;
 "#,
     },
 ];

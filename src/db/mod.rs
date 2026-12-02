@@ -87,3 +87,75 @@ impl Db {
         self.conn.lock().await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path() -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!(
+            "llm_mock_migration_{}_{}.db",
+            std::process::id(),
+            nanos
+        ))
+    }
+
+    fn remove_db(path: &std::path::Path) {
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_owned();
+            file.push(suffix);
+            let _ = std::fs::remove_file(std::path::Path::new(&file));
+        }
+    }
+
+    /// v5 重命名列后, 旧库里的链式字段必须保留
+    #[tokio::test]
+    async fn migration_v5_keeps_old_chain_values() {
+        let path = temp_path();
+        let path_str = path.to_str().expect("临时路径应为 UTF-8").to_string();
+
+        {
+            let database = Builder::new_local(&path_str)
+                .build()
+                .await
+                .expect("临时数据库应能打开");
+            let conn = database.connect().expect("临时数据库应能连接");
+            conn.execute_batch(migrations::META_TABLE)
+                .await
+                .expect("meta 表应能建立");
+            for migration in migrations::MIGRATIONS
+                .iter()
+                .filter(|migration| migration.version <= 4)
+            {
+                conn.execute_batch(migration.sql)
+                    .await
+                    .expect("旧迁移应能执行");
+            }
+            conn.execute_batch(
+                "INSERT INTO meta (key, value) VALUES ('schema_version', '4') \
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+            )
+            .await
+            .expect("版本号应能写入");
+            conn.execute(
+                "INSERT INTO rules (name, user_contains, tool_round) VALUES ('旧链', '旧链头', 2)",
+                turso::params![],
+            )
+            .await
+            .expect("旧规则应能写入");
+        }
+
+        let db = Db::open(&path_str).await.expect("数据库应能迁移到 v5");
+        let all = rules::list(&db).await.expect("规则应能读取");
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].last_user_contains, "旧链头");
+        assert_eq!(all[0].step_index, 2);
+        assert_eq!(all[0].turn_index, -1);
+        drop(db);
+        remove_db(&path);
+    }
+}

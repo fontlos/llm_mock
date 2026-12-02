@@ -12,9 +12,10 @@ pub fn rule_matches(
 ) -> bool {
     protocol_matches(&rule.protocol, protocol)
         && glob_match(&rule.model_pattern, &input.model)
-        && user_matches(&rule.user_contains, input)
+        && last_user_matches(&rule.last_user_contains, input)
         && head_user_matches(&rule.head_user_contains, input)
-        && round_matches(rule.tool_round, input)
+        && turn_matches(rule.turn_index, input)
+        && step_matches(rule.step_index, input)
         && last_tool_matches(&rule.last_tool_name, input)
         && message_count_matches(rule, input)
         && headers_match(&rule.headers_contains, headers)
@@ -24,15 +25,14 @@ fn protocol_matches(rule_protocol: &str, actual: Protocol) -> bool {
     rule_protocol == "any" || rule_protocol == actual.as_str()
 }
 
-fn user_matches(needle: &str, input: &ChatInput) -> bool {
+fn last_user_matches(needle: &str, input: &ChatInput) -> bool {
     let needle = needle.trim();
     if needle.is_empty() {
         return true;
     }
     input
-        .messages
-        .iter()
-        .any(|message| message.text.contains(needle))
+        .last_user_text()
+        .is_some_and(|text| text.contains(needle))
 }
 
 fn head_user_matches(needle: &str, input: &ChatInput) -> bool {
@@ -45,8 +45,12 @@ fn head_user_matches(needle: &str, input: &ChatInput) -> bool {
         .is_some_and(|text| text.contains(needle))
 }
 
-fn round_matches(expected: i64, input: &ChatInput) -> bool {
-    expected < 0 || usize::try_from(expected).ok() == Some(input.completed_tool_rounds())
+fn turn_matches(expected: i64, input: &ChatInput) -> bool {
+    expected < 0 || usize::try_from(expected).ok() == input.current_turn_index()
+}
+
+fn step_matches(expected: i64, input: &ChatInput) -> bool {
+    expected < 0 || usize::try_from(expected).ok() == Some(input.step_index())
 }
 
 fn last_tool_matches(pattern: &str, input: &ChatInput) -> bool {
@@ -134,9 +138,10 @@ mod tests {
             priority: 0,
             protocol: "any".to_string(),
             model_pattern: "*".to_string(),
-            user_contains: String::new(),
+            last_user_contains: String::new(),
             head_user_contains: String::new(),
-            tool_round: -1,
+            turn_index: -1,
+            step_index: -1,
             last_tool_name: String::new(),
             message_count_min: 0,
             message_count_max: -1,
@@ -211,18 +216,75 @@ mod tests {
     }
 
     #[test]
-    fn matches_tool_round_and_last_tool() {
+    fn matches_step_and_last_tool() {
         let input = chain_input(2);
         let mut rule = rule();
-        rule.tool_round = 2;
+        rule.step_index = 2;
         rule.last_tool_name = "fl_*".to_string();
         assert!(rule_matches(&rule, Protocol::OpenAi, &input, &[]));
 
-        rule.tool_round = 1;
+        rule.step_index = 1;
         assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &[]));
-        rule.tool_round = 2;
+        rule.step_index = 2;
         rule.last_tool_name = "other".to_string();
         assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+    }
+
+    #[test]
+    fn step_matches_again_in_second_turn() {
+        let mut input = chain_input(2);
+        input.messages.push(message("assistant", "第一轮结束"));
+        input.messages.push(message("user", "第二轮"));
+        input.messages.push(Message {
+            role: "assistant".to_string(),
+            tool_calls: vec![ToolCall {
+                id: "call_second".to_string(),
+                name: "fl_bash".to_string(),
+                arguments: json!({}),
+            }],
+            ..Message::default()
+        });
+        input.messages.push(Message {
+            role: "user".to_string(),
+            tool_call_id: Some("call_second".to_string()),
+            ..Message::default()
+        });
+
+        let mut rule = rule();
+        rule.step_index = 0;
+        assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+        rule.step_index = 1;
+        assert!(rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+        rule.last_tool_name = "fl_bash".to_string();
+        assert!(rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+    }
+
+    #[test]
+    fn turn_index_scopes_rules() {
+        let mut input = chain_input(1);
+        input.messages.push(message("assistant", "第一轮结束"));
+        input.messages.push(message("user", "第二轮"));
+
+        let mut rule = rule();
+        rule.turn_index = 1;
+        assert!(rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+        rule.turn_index = 0;
+        assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+        rule.turn_index = -1;
+        assert!(rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+    }
+
+    #[test]
+    fn last_user_contains_ignores_previous_turn() {
+        let mut input = chain_input(0);
+        input.messages.push(message("assistant", "第一轮结束"));
+        input.messages.push(message("user", "第二轮"));
+
+        let mut rule = rule();
+        rule.last_user_contains = "第一轮".to_string();
+        assert!(!rule_matches(&rule, Protocol::OpenAi, &input, &[]));
+        rule.last_user_contains = "第二轮".to_string();
+        assert!(rule_matches(&rule, Protocol::OpenAi, &input, &[]));
     }
 
     #[test]

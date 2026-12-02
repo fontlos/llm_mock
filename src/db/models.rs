@@ -19,12 +19,14 @@ pub struct Rule {
     pub protocol: String,
     /// glob, 例如 "*" 或 "gpt-4*"
     pub model_pattern: String,
-    /// 任一消息文本包含该子串才命中, 空串表示不限
-    pub user_contains: String,
+    /// 当前轮次的 user 文本包含该子串才命中, 空串表示不限
+    pub last_user_contains: String,
     /// 第一条 user 消息包含该子串才命中, 空串表示不限
     pub head_user_contains: String,
-    /// 已完成的工具轮次, -1 表示不限
-    pub tool_round: i64,
+    /// 用户轮次, 0 开始, -1 表示不限
+    pub turn_index: i64,
+    /// 当前用户轮次内已完成的工具步数, 0 开始, -1 表示不限
+    pub step_index: i64,
     /// 上一步工具名 glob, 空串表示不限
     pub last_tool_name: String,
     /// 非 system 消息数下限
@@ -108,12 +110,14 @@ pub struct RuleInput {
     pub protocol: String,
     #[serde(default = "default_pattern")]
     pub model_pattern: String,
-    #[serde(default)]
-    pub user_contains: String,
+    #[serde(default, alias = "user_contains")]
+    pub last_user_contains: String,
     #[serde(default)]
     pub head_user_contains: String,
     #[serde(default = "default_negative_one")]
-    pub tool_round: i64,
+    pub turn_index: i64,
+    #[serde(default = "default_negative_one", alias = "tool_round")]
+    pub step_index: i64,
     #[serde(default)]
     pub last_tool_name: String,
     #[serde(default)]
@@ -146,9 +150,12 @@ pub struct RulePatch {
     pub priority: Option<i64>,
     pub protocol: Option<String>,
     pub model_pattern: Option<String>,
-    pub user_contains: Option<String>,
+    #[serde(alias = "user_contains")]
+    pub last_user_contains: Option<String>,
     pub head_user_contains: Option<String>,
-    pub tool_round: Option<i64>,
+    pub turn_index: Option<i64>,
+    #[serde(alias = "tool_round")]
+    pub step_index: Option<i64>,
     pub last_tool_name: Option<String>,
     pub message_count_min: Option<i64>,
     pub message_count_max: Option<i64>,
@@ -210,8 +217,11 @@ impl RuleInput {
                 "tool_calls 非空时 stop_kind 必须是 tool_calls",
             ));
         }
-        if self.tool_round < -1 {
-            return Err(AppError::bad_request("tool_round 必须 >= -1"));
+        if self.turn_index < -1 {
+            return Err(AppError::bad_request("turn_index 必须 >= -1"));
+        }
+        if self.step_index < -1 {
+            return Err(AppError::bad_request("step_index 必须 >= -1"));
         }
         if self.message_count_min < 0 {
             return Err(AppError::bad_request("message_count_min 必须 >= 0"));
@@ -269,9 +279,10 @@ impl From<&Rule> for RuleInput {
             priority: rule.priority,
             protocol: rule.protocol.clone(),
             model_pattern: rule.model_pattern.clone(),
-            user_contains: rule.user_contains.clone(),
+            last_user_contains: rule.last_user_contains.clone(),
             head_user_contains: rule.head_user_contains.clone(),
-            tool_round: rule.tool_round,
+            turn_index: rule.turn_index,
+            step_index: rule.step_index,
             last_tool_name: rule.last_tool_name.clone(),
             message_count_min: rule.message_count_min,
             message_count_max: rule.message_count_max,
@@ -301,9 +312,10 @@ impl RulePatch {
             priority: self.priority.unwrap_or(rule.priority),
             protocol: pick(&self.protocol, &rule.protocol),
             model_pattern: pick(&self.model_pattern, &rule.model_pattern),
-            user_contains: pick(&self.user_contains, &rule.user_contains),
+            last_user_contains: pick(&self.last_user_contains, &rule.last_user_contains),
             head_user_contains: pick(&self.head_user_contains, &rule.head_user_contains),
-            tool_round: self.tool_round.unwrap_or(rule.tool_round),
+            turn_index: self.turn_index.unwrap_or(rule.turn_index),
+            step_index: self.step_index.unwrap_or(rule.step_index),
             last_tool_name: pick(&self.last_tool_name, &rule.last_tool_name),
             message_count_min: self.message_count_min.unwrap_or(rule.message_count_min),
             message_count_max: self.message_count_max.unwrap_or(rule.message_count_max),
@@ -331,13 +343,25 @@ mod tests {
     #[test]
     fn defaults_are_unrestricted() {
         let rule = parse(json!({ "name": "default" }));
-        assert_eq!(rule.tool_round, -1);
+        assert_eq!(rule.turn_index, -1);
+        assert_eq!(rule.step_index, -1);
         assert_eq!(rule.message_count_min, 0);
         assert_eq!(rule.message_count_max, -1);
         assert_eq!(rule.headers_contains, "{}");
         assert_eq!(rule.delay_ms, 0);
         assert_eq!(rule.error_status, 0);
         assert!(rule.validate().is_ok());
+    }
+
+    #[test]
+    fn legacy_fields_are_aliased() {
+        let rule = parse(json!({
+            "name": "legacy",
+            "user_contains": "旧链头",
+            "tool_round": 2
+        }));
+        assert_eq!(rule.last_user_contains, "旧链头");
+        assert_eq!(rule.step_index, 2);
     }
 
     #[test]
@@ -359,8 +383,11 @@ mod tests {
 
     #[test]
     fn scenario_ranges_are_checked() {
-        let bad_round = parse(json!({ "name": "r", "tool_round": -2 }));
-        assert!(bad_round.validate().is_err());
+        let bad_turn = parse(json!({ "name": "r", "turn_index": -2 }));
+        assert!(bad_turn.validate().is_err());
+
+        let bad_step = parse(json!({ "name": "r", "step_index": -2 }));
+        assert!(bad_step.validate().is_err());
 
         let bad_max = parse(json!({
             "name": "r",
@@ -397,7 +424,8 @@ mod tests {
         let input = parse(json!({
             "name": "chain",
             "head_user_contains": "查一下天气",
-            "tool_round": 1,
+            "turn_index": 0,
+            "step_index": 1,
             "tool_calls": [{ "name": "fl_bash", "arguments": { "cmd": "ls" } }],
             "stop_kind": "tool_calls",
             "delay_ms": 10,
@@ -405,7 +433,8 @@ mod tests {
         let text = serde_json::to_string(&input).expect("RuleInput 应能序列化");
         let back = parse(serde_json::from_str(&text).expect("导出的 JSON 应能解析"));
         assert_eq!(back.name, "chain");
-        assert_eq!(back.tool_round, 1);
+        assert_eq!(back.turn_index, 0);
+        assert_eq!(back.step_index, 1);
         assert_eq!(back.tool_calls[0].name, "fl_bash");
         assert_eq!(back.stop_kind, "tool_calls");
         assert_eq!(back.delay_ms, 10);

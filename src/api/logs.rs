@@ -36,6 +36,8 @@ fn summarize_input(input: &ChatInput) -> String {
     let last = input.messages.last();
     json!({
         "messages": input.messages.len(),
+        "turn": input.current_turn_index(),
+        "step": input.step_index(),
         "tools": input.tool_names.len(),
         "system": truncate(input.system.as_deref().unwrap_or_default(), 80),
         "last_role": last.map(|message| message.role.as_str()).unwrap_or_default(),

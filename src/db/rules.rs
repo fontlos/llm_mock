@@ -8,13 +8,13 @@ use crate::error::{AppError, Result};
 use crate::utils;
 
 /// 查询列顺序, 必须与 row_to_rule 一致
-const COLUMNS: &str = "id, name, enabled, priority, protocol, model_pattern, user_contains, \
-head_user_contains, tool_round, last_tool_name, message_count_min, message_count_max, \
+const COLUMNS: &str = "id, name, enabled, priority, protocol, model_pattern, last_user_contains, \
+head_user_contains, turn_index, step_index, last_tool_name, message_count_min, message_count_max, \
 headers_contains, response_text, reasoning_text, tool_calls, stop_kind, delay_ms, \
 error_status, error_message, created_at, updated_at";
 
 fn row_to_rule(row: &Row) -> Result<Rule> {
-    let tool_calls_raw = row.get::<String>(15)?;
+    let tool_calls_raw = row.get::<String>(16)?;
     let tool_calls =
         serde_json::from_str::<Vec<ToolCallSpec>>(&tool_calls_raw).unwrap_or_else(|err| {
             tracing::warn!("规则 tool_calls 解析失败, 按空处理: {err}");
@@ -28,22 +28,23 @@ fn row_to_rule(row: &Row) -> Result<Rule> {
         priority: row.get(3)?,
         protocol: row.get(4)?,
         model_pattern: row.get(5)?,
-        user_contains: row.get(6)?,
+        last_user_contains: row.get(6)?,
         head_user_contains: row.get(7)?,
-        tool_round: row.get(8)?,
-        last_tool_name: row.get(9)?,
-        message_count_min: row.get(10)?,
-        message_count_max: row.get(11)?,
-        headers_contains: row.get(12)?,
-        response_text: row.get(13)?,
-        reasoning_text: row.get(14)?,
+        turn_index: row.get(8)?,
+        step_index: row.get(9)?,
+        last_tool_name: row.get(10)?,
+        message_count_min: row.get(11)?,
+        message_count_max: row.get(12)?,
+        headers_contains: row.get(13)?,
+        response_text: row.get(14)?,
+        reasoning_text: row.get(15)?,
         tool_calls,
-        stop_kind: row.get(16)?,
-        delay_ms: row.get(17)?,
-        error_status: row.get(18)?,
-        error_message: row.get(19)?,
-        created_at: row.get(20)?,
-        updated_at: row.get(21)?,
+        stop_kind: row.get(17)?,
+        delay_ms: row.get(18)?,
+        error_status: row.get(19)?,
+        error_message: row.get(20)?,
+        created_at: row.get(21)?,
+        updated_at: row.get(22)?,
     })
 }
 
@@ -102,20 +103,21 @@ async fn last_insert_id(conn: &Connection) -> Result<i64> {
 
 async fn insert_rule(conn: &Connection, input: &RuleInput, now: i64) -> Result<i64> {
     conn.execute(
-        "INSERT INTO rules (name, enabled, priority, protocol, model_pattern, user_contains, \
-        head_user_contains, tool_round, last_tool_name, message_count_min, message_count_max, \
-        headers_contains, response_text, reasoning_text, tool_calls, stop_kind, delay_ms, \
-        error_status, error_message, created_at, updated_at) \
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO rules (name, enabled, priority, protocol, model_pattern, last_user_contains, \
+        head_user_contains, turn_index, step_index, last_tool_name, message_count_min, \
+        message_count_max, headers_contains, response_text, reasoning_text, tool_calls, stop_kind, \
+        delay_ms, error_status, error_message, created_at, updated_at) \
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         turso::params![
             input.name.trim(),
             i64::from(input.enabled),
             input.priority,
             input.protocol.as_str(),
             input.model_pattern.trim(),
-            input.user_contains.as_str(),
+            input.last_user_contains.as_str(),
             input.head_user_contains.as_str(),
-            input.tool_round,
+            input.turn_index,
+            input.step_index,
             input.last_tool_name.as_str(),
             input.message_count_min,
             input.message_count_max,
@@ -193,8 +195,8 @@ pub async fn update(db: &Db, id: i64, input: &RuleInput) -> Result<Rule> {
     let changed = conn
         .execute(
             "UPDATE rules SET name = ?, enabled = ?, priority = ?, protocol = ?, \
-            model_pattern = ?, user_contains = ?, head_user_contains = ?, tool_round = ?, \
-            last_tool_name = ?, message_count_min = ?, message_count_max = ?, \
+            model_pattern = ?, last_user_contains = ?, head_user_contains = ?, turn_index = ?, \
+            step_index = ?, last_tool_name = ?, message_count_min = ?, message_count_max = ?, \
             headers_contains = ?, response_text = ?, reasoning_text = ?, tool_calls = ?, \
             stop_kind = ?, delay_ms = ?, error_status = ?, error_message = ?, updated_at = ? \
             WHERE id = ?",
@@ -204,9 +206,10 @@ pub async fn update(db: &Db, id: i64, input: &RuleInput) -> Result<Rule> {
                 input.priority,
                 input.protocol.as_str(),
                 input.model_pattern.trim(),
-                input.user_contains.as_str(),
+                input.last_user_contains.as_str(),
                 input.head_user_contains.as_str(),
-                input.tool_round,
+                input.turn_index,
+                input.step_index,
                 input.last_tool_name.as_str(),
                 input.message_count_min,
                 input.message_count_max,

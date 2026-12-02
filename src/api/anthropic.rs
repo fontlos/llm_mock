@@ -13,7 +13,7 @@ use crate::protocol::anthropic::MessagesRequest;
 use crate::protocol::ir::Protocol;
 use crate::state;
 
-use super::{logs, parse_body};
+use super::{logs, parse_body, request_headers};
 
 #[handler]
 pub async fn messages(req: &mut Request, res: &mut Response) {
@@ -67,7 +67,8 @@ pub async fn messages(req: &mut Request, res: &mut Response) {
     let input = request.into_input();
 
     // 选择规则
-    let rule = match engine::pick_rule(&app.db, Protocol::Anthropic, &input).await {
+    let headers = request_headers(req);
+    let rule = match engine::pick_rule(&app.db, Protocol::Anthropic, &input, &headers).await {
         Ok(rule) => rule,
         Err(err) => {
             logs::record_error(

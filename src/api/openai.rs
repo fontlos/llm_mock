@@ -14,7 +14,7 @@ use crate::protocol::openai;
 use crate::protocol::openai::ChatRequest;
 use crate::state;
 
-use super::{logs, parse_body};
+use super::{logs, parse_body, request_headers};
 
 #[handler]
 pub async fn chat_completions(req: &mut Request, res: &mut Response) {
@@ -68,7 +68,8 @@ pub async fn chat_completions(req: &mut Request, res: &mut Response) {
     let input = request.into_input();
 
     // 选择规则
-    let rule = match engine::pick_rule(&app.db, Protocol::OpenAi, &input).await {
+    let headers = request_headers(req);
+    let rule = match engine::pick_rule(&app.db, Protocol::OpenAi, &input, &headers).await {
         Ok(rule) => rule,
         Err(err) => {
             logs::record_error(
